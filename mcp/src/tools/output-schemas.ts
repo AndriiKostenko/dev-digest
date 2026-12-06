@@ -114,5 +114,9 @@ export const GetBlastRadiusOutput = z.object({
   ...BlastRadius.shape,
   data_notice: z.string(),
   hint: z.string().optional(),
+  /** Set per list only when the response budget cut it. */
+  truncated: z
+    .object({ changed_symbols: Truncated.optional(), downstream: Truncated.optional() })
+    .optional(),
 });
 export type GetBlastRadiusOutput = z.infer<typeof GetBlastRadiusOutput>;

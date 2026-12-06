@@ -1,6 +1,6 @@
 import type { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
-import { DATA_NOTICE, enforceBudget } from '../format.js';
+import { BLAST_BUDGET_HINT, REPO_DATA_NOTICE, RESPONSE_BUDGET_CHARS, responseChars } from '../format.js';
 import { GetBlastRadiusOutput } from './output-schemas.js';
 import { prInput, prScoped, repoInput, runTool, toolResult, type ToolDeps } from './shared.js';
 
@@ -41,15 +41,36 @@ async function getBlastRadius(deps: ToolDeps, args: GetBlastRadiusInput) {
     return deps.api.getBlastRadius(pull.id);
   });
 
-  const out: GetBlastRadiusOutput = { repo: repo.full_name, pr: args.pr, ...body, data_notice: DATA_NOTICE };
-  const hint = blastHint(body.degraded, body.downstream.length === 0, `${repo.full_name}#${args.pr}`);
+  const out: GetBlastRadiusOutput = { repo: repo.full_name, pr: args.pr, ...body, data_notice: REPO_DATA_NOTICE };
+  const hint = blastHint({ degraded: body.degraded, empty: body.downstream.length === 0, pr: `${repo.full_name}#${args.pr}` });
   if (hint !== undefined) out.hint = hint;
-  return toolResult(enforceBudget(out));
+  return toolResult(fitBlastBudget(out));
 }
 
-function blastHint(degraded: boolean, empty: boolean, pr: string): string | undefined {
+function blastHint(o: { degraded: boolean; empty: boolean; pr: string }): string | undefined {
   const parts: string[] = [];
-  if (empty) parts.push(`No callers found for the changed symbols of ${pr}.`);
-  if (degraded) parts.push('The repo index is incomplete, so callers may be missing; resync the repo in DevDigest to rebuild it.');
+  if (o.empty) parts.push(`No callers found for the changed symbols of ${o.pr}.`);
+  if (o.degraded) parts.push('The repo index is incomplete, so callers may be missing; resync the repo in DevDigest to rebuild it.');
   return parts.length > 0 ? parts.join(' ') : undefined;
+}
+
+/**
+ * Keeps the response within the mcp budget. `enforceBudget` only cuts findings/conventions, so the blast lists are
+ * capped here: `changed_symbols` first (the symbols with callers are named again in `downstream`), then
+ * `downstream` from the end (lowest-ranked groups last). Each cut list gets its own `truncated` entry.
+ */
+export function fitBlastBudget(out: GetBlastRadiusOutput, budget: number = RESPONSE_BUDGET_CHARS): GetBlastRadiusOutput {
+  if (responseChars(out) <= budget) return out;
+  const copy = structuredClone(out);
+  const totals = { changed_symbols: copy.changed_symbols.length, downstream: copy.downstream.length };
+  const truncated: NonNullable<GetBlastRadiusOutput['truncated']> = {};
+  for (const key of ['changed_symbols', 'downstream'] as const) {
+    const list: unknown[] = copy[key];
+    while (list.length > 0 && responseChars({ ...copy, truncated }) > budget) {
+      list.pop();
+      truncated[key] = { shown: list.length, total: totals[key], hint: BLAST_BUDGET_HINT };
+    }
+  }
+  copy.truncated = truncated;
+  return copy;
 }

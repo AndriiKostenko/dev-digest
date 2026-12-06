@@ -62,8 +62,8 @@ P2/P3 (not in this scope): Graph view, "Prior PRs touching these files".
   `GET /pulls/:id/blast` and returns the route body fields unchanged as structured content (with an `outputSchema`),
   plus `repo`, `pr`, `data_notice` and an optional `hint` (the `get_findings` shape). The text block stays the
   compact JSON of `structuredContent` (mcp convention); the body's `summary` is the short rendering.
-  `readOnlyHint: true`, `openWorldHint: false`. File paths and symbol names are repo content → the same data notice
-  as `get_findings`. The mcp API schema mirrors the contract (Zod 4) and is covered by the existing drift test.
+  `readOnlyHint: true`, `openWorldHint: false`. File paths and symbol names are repo content → a data notice that
+  names repository code (`REPO_DATA_NOTICE`), not the findings notice of `get_findings`. The mcp API schema mirrors the contract (Zod 4) and is covered by the existing drift test.
 
 ## Known limitations (facade behaviour, not changed here)
 - The persistent path caps the **total** caller list at `MAX_CALLERS_PER_SYMBOL` (`callers.slice(0, 20)` in
@@ -72,8 +72,8 @@ P2/P3 (not in this scope): Graph view, "Prior PRs touching these files".
 - The index is built for the repo's last indexed SHA, not the PR head; lines may drift until a resync.
 - `flag_off` is never produced: with `repoIntelEnabled` off the facade falls to the ripgrep path and reports
   `no_data`. Passed through as is.
-- The ripgrep fallback has no caller cap and `enforceBudget` in mcp does not trim `downstream`; a huge fallback map
-  could exceed the mcp 40k-char budget. Accepted for now (fallback is degraded-only).
+- The ripgrep fallback has no caller cap. The web UI shows the whole map; the mcp tool caps its response at 40k chars
+  (`fitBlastBudget`, see [mcp/specs/M4-mcp.md](../../mcp/specs/M4-mcp.md) §5) and marks cut lists in `truncated`.
 - `file_facts` also extracts "endpoints" from test files (e.g. `GET /pulls/${pr.id}/intent` from an `app.inject` URL
   in `*.it.test.ts`), and test files count as callers. Passed through as is (D1: no re-analysis); filtering belongs
   in the repo-intel extractor.
