@@ -106,7 +106,8 @@ Approved 2026-12-06 (planner). `.../` = `client/src/app/repos/[repoId]/pulls/[nu
   `ChevronRight`, `ChevronDown`, `Zap`. `MonoLink` with `href` renders `target="_blank" rel="noopener noreferrer"`;
   `Badge` takes `icon`; `Chip` is a button — not for static chips.
 - MCP: Zod 4 boundary schema, no `server/src` import; text block = `JSON.stringify(structuredContent)` (one block,
-  `expectOk`); wrap in `enforceBudget`.
+  `expectOk`); cap the response with `fitBlastBudget` (revised 2026-12-06: `enforceBudget` cuts only
+  findings/conventions).
 
 ### Skill map
 | Step | Skills |
@@ -165,9 +166,11 @@ repoId + `pr_files` paths; partial → `index_partial`; unknown uuid → 404.
 **C1 [client hook]** `client/src/lib/hooks/blast.ts`: `blastKeys = { all: ["blast"], pr: (prId) => [...all, "pr", prId] }`;
 `useBlastRadius(prId)` = `useQuery` on `api.get<BlastResponse>(`/pulls/${prId}/blast`)`, `enabled: !!prId`.
 
-**C2 [client strings + helpers]** `blast.json` keep keys, add `sectionLabel`, `title`, `loadError`, `degraded.title`,
+**C2 [client strings + helpers]** `blast.json` keep keys, add `sectionLabel`, `summaryLabel`, `loadError`, `degraded.title`,
 `degraded.reason.{flag_off,index_failed,index_partial,repo_too_large,no_data}`, `expand`, `collapse`, `endpoints`,
-`crons`; `callerCount` may become an ICU plural (same key). `.../BlastRadiusCard/helpers.ts`: `blastStats(blast)` →
+`crons`; `callerCount` and `stat.*` become ICU plurals (same keys). Revised 2026-12-06 with the D5 redesign: no
+`title` key (the card has no title row; the section label names it); the existing `graph.*`/`view.*` keys stay for
+the P2 Graph view. `.../BlastRadiusCard/helpers.ts`: `blastStats(blast)` →
 `{symbols, callers (Σ), endpoints (unique), crons (unique)}`; `callerHref(repoFullName, headSha, file, line)` →
 `githubBlobUrl(...)` or `null` when repo is null. Tests in `helpers.test.ts` (e.g.
 `callerHref("acme/web","abc","src/api/public/index.ts",23)` = `https://github.com/acme/web/blob/abc/src/api/public/index.ts#L23`).
@@ -196,8 +199,8 @@ Intent section add `<section><SectionLabel icon="Zap">…sectionLabel</SectionLa
 **M2 [mcp tool]** `output-schemas.ts`: `GetBlastRadiusOutput = { repo, pr, changed_symbols, downstream, summary,
 degraded, degraded_reason, data_notice, hint? }`. `registerGetBlastRadius(server, deps)`: title "Get DevDigest blast
 radius", `readOnlyHint: true`, `openWorldHint: false`; `resolveRepo` → `resolvePr` → `prScoped(deps, scope, () =>
-deps.api.getBlastRadius(pull.id))` → spread body + `repo`, `pr`, `data_notice: DATA_NOTICE`; `hint` when degraded or
-`downstream` empty; `toolResult(enforceBudget(out))`. Description (≤450 chars, verbatim in `mcp/specs/M4-mcp.md`):
+deps.api.getBlastRadius(pull.id))` → spread body + `repo`, `pr`, `data_notice: REPO_DATA_NOTICE`; `hint` when degraded
+or `downstream` empty; `toolResult(fitBlastBudget(out))` (revised 2026-12-06, see D7 and mcp spec §5). Description (≤450 chars, verbatim in `mcp/specs/M4-mcp.md`):
 "Show what a pull request's changes can affect, from DevDigest's repo index: changed symbols, their callers
 (file:line), and the HTTP endpoints and cron jobs behind those callers. Read-only, no LLM cost. degraded=true means
 the index is incomplete; degraded_reason says why." `server.ts` passes `deps` (optional `SERVER_INSTRUCTIONS` clause
