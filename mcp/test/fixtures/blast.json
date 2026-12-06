@@ -1,0 +1,20 @@
+{
+  "changed_symbols": [
+    { "name": "formatCost", "file": "src/lib/format.ts", "kind": "function" },
+    { "name": "parseDiff", "file": "src/lib/diff.ts", "kind": "function" }
+  ],
+  "downstream": [
+    {
+      "symbol": "formatCost",
+      "callers": [
+        { "name": "getCost", "file": "src/api/public/index.ts", "line": 23 },
+        { "name": "nightlyReport", "file": "src/jobs/report.ts", "line": 8 }
+      ],
+      "endpoints_affected": ["GET /cost", "GET /report"],
+      "crons_affected": ["0 0 * * *"]
+    }
+  ],
+  "summary": "2 symbols · 2 callers · 2 endpoints · 1 cron",
+  "degraded": false,
+  "degraded_reason": null
+}

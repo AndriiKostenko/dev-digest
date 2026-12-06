@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { Finding, Verdict } from './findings.js';
-import { Intent, SmartDiff } from './brief.js';
+import { BlastRadius, Intent, SmartDiff } from './brief.js';
 import { IntentCallTrace } from './trace.js';
 
 /**
@@ -90,3 +90,7 @@ export type DeriveIntentInput = z.infer<typeof DeriveIntentInput>;
 /** Smart-diff response for a PR (the SmartDiff). */
 export const SmartDiffResponse = SmartDiff;
 export type SmartDiffResponse = z.infer<typeof SmartDiffResponse>;
+
+/** Blast-radius response for a PR (`GET /pulls/:id/blast`). */
+export const BlastResponse = BlastRadius;
+export type BlastResponse = z.infer<typeof BlastResponse>;

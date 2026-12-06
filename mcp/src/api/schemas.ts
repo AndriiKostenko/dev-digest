@@ -32,6 +32,10 @@ export const PullRef = z.object({
 });
 export type PullRef = z.infer<typeof PullRef>;
 
+/** `GET /pulls/:id` is called only for its side effect (it syncs the PR's files from GitHub); only the id is kept. */
+export const PullDetailRef = z.object({ id: z.string() });
+export type PullDetailRef = z.infer<typeof PullDetailRef>;
+
 /** Never includes system_prompt, output_schema or strategy. */
 export const Agent = z.object({
   id: z.string(),
@@ -122,6 +126,38 @@ export const ConventionList = z.object({
   scanned_at: z.string().nullable(),
 });
 export type ConventionList = z.infer<typeof ConventionList>;
+
+/** Why a blast radius is incomplete (`degraded_reason`). */
+export const BlastDegradedReason = z.enum(['flag_off', 'index_failed', 'index_partial', 'repo_too_large', 'no_data']);
+
+export const ChangedSymbol = z.object({
+  name: z.string(),
+  file: z.string(),
+  kind: z.string(),
+});
+
+export const BlastCaller = z.object({
+  name: z.string(),
+  file: z.string(),
+  line: z.number().int(),
+});
+
+export const DownstreamImpact = z.object({
+  symbol: z.string(),
+  callers: z.array(BlastCaller),
+  endpoints_affected: z.array(z.string()),
+  crons_affected: z.array(z.string()),
+});
+
+/** `GET /pulls/:id/blast`: changed symbols, their callers and the endpoints/crons behind them. */
+export const BlastRadius = z.object({
+  changed_symbols: z.array(ChangedSymbol),
+  downstream: z.array(DownstreamImpact),
+  summary: z.string(),
+  degraded: z.boolean(),
+  degraded_reason: BlastDegradedReason.nullable(),
+});
+export type BlastRadius = z.infer<typeof BlastRadius>;
 
 /** `POST /runs/:id/cancel` (route-local response, no shared contract). */
 export const CancelRunResponse = z.object({ ok: z.boolean() });

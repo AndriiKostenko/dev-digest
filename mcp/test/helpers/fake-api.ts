@@ -52,6 +52,8 @@ export function defaultRoutes(): Routes {
     [`GET /pulls/${PR_ID}/reviews?latest=per-agent`]: fixture<object>('reviews'),
     [`GET /pulls/${PR_ID}/reviews`]: fixture<object>('reviews'),
     [`GET /repos/${REPO_ID}/conventions`]: fixture<object>('conventions'),
+    [`GET /pulls/${PR_ID}`]: { id: PR_ID, number: 42, title: 'Add rate limiting', files: [] },
+    [`GET /pulls/${PR_ID}/blast`]: fixture<object>('blast'),
     [`POST /runs/${RUN_ID}/cancel`]: { ok: true },
   };
 }
