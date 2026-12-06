@@ -6,12 +6,13 @@ session), `scripts/dev.sh`, `.github/workflows`, root `.mcp.json`.
 
 ## Background
 DevDigest reviews PRs from its web UI only. A local MCP server lets Claude Code list reviewer agents, run one agent
-on an imported PR and get the finished findings in one call, re-read findings and repo conventions, and see
-`get_blast_radius` as a stub (real implementation is later homework). Roadmap: README "M4 — `devdigest-mcp` server
+on an imported PR and get the finished findings in one call, re-read findings and repo conventions, and read
+the PR's blast radius with `get_blast_radius` (stub in the lab, implemented by the Blast Radius homework). Roadmap: README "M4 — `devdigest-mcp` server
 · Blast Radius".
 
 ## Requirements
-- **R1** Five tools: `list_agents`, `run_agent_on_pr`, `get_findings`, `get_conventions`, `get_blast_radius` (stub).
+- **R1** Five tools: `list_agents`, `run_agent_on_pr`, `get_findings`, `get_conventions`, `get_blast_radius`
+  (a stub in the lab; now implemented per [server/specs/M4-blast-radius.md](../../server/specs/M4-blast-radius.md) D7).
 - **R2** `run_agent_on_pr(repo, pr, agent)` is the only write tool and returns an outcome: it creates the run, waits,
   and returns the finished findings.
 - **R3** Every tool follows the four design principles (see "Design principles").
@@ -43,6 +44,9 @@ on an imported PR and get the finished findings in one call, re-read findings an
   the wait stops (decided 2026-12-05). The MCP Tasks extension is out of scope.
 - **D7 Conventions.** `get_conventions` returns `accepted` conventions by default.
 - **D8 Blast radius.** `get_blast_radius` is registered as a stub that always returns a forward-leading error.
+  2026-12-06: superseded by [server/specs/M4-blast-radius.md](../../server/specs/M4-blast-radius.md) D7: the tool
+  calls `GET /pulls/:id` (file sync) and then `GET /pulls/:id/blast` and returns its body; the contract below (§5)
+  is updated.
 - **D9 Option B.** Business rules move into the server:
   - **B1** "latest review per agent" (Rule L) becomes a reviews domain rule behind
     `GET /pulls/:id/reviews?latest=per-agent`.
@@ -334,10 +338,11 @@ annotations: `{ "title": "Get DevDigest repo conventions", "readOnlyHint": true,
 Errors: E1–E3. `scanned_at` null → `hint: "No conventions extracted yet for {repo}. Run Extract on the repo's Conventions page in the DevDigest web UI."`
 API: `GET /repos/:id/conventions`, status filtered for display.
 
-### 5. `get_blast_radius` (stub)
+### 5. `get_blast_radius`
 Description:
-> Not implemented yet. Will show which code a pull request's changes can affect (DevDigest repo-intel blast radius).
-> Returns an error today; use get_findings for review results or get_conventions for repo rules.
+> Show what a pull request's changes can affect, from DevDigest's repo index: changed symbols, their callers
+> (file:line), and the HTTP endpoints and cron jobs behind those callers. Read-only, no LLM cost. degraded=true means
+> the index is incomplete; degraded_reason says why.
 
 inputSchema:
 ```json
@@ -351,10 +356,48 @@ inputSchema:
   "additionalProperties": false
 }
 ```
-outputSchema: none (always an error).
-annotations: `{ "title": "DevDigest blast radius (not implemented)", "readOnlyHint": true, "openWorldHint": false }`
-Error (always): `get_blast_radius is not implemented yet (planned M4 homework: expose RepoIntelService.getBlastRadius over HTTP). Use get_findings for review results or get_conventions for repo rules.`
-No API call. Homework entry point: `RepoIntelService.getBlastRadius` (`server/src/modules/repo-intel/service.ts:220`).
+outputSchema:
+```json
+{
+  "type": "object",
+  "properties": {
+    "repo":            { "type": "string" },
+    "pr":              { "type": "integer" },
+    "changed_symbols": { "type": "array", "items": { "type": "object", "properties": { "name": { "type": "string" }, "file": { "type": "string" }, "kind": { "type": "string" } }, "required": ["name", "file", "kind"] } },
+    "downstream": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "symbol":             { "type": "string" },
+          "callers":            { "type": "array", "items": { "type": "object", "properties": { "name": { "type": "string" }, "file": { "type": "string" }, "line": { "type": "integer" } }, "required": ["name", "file", "line"] } },
+          "endpoints_affected": { "type": "array", "items": { "type": "string" } },
+          "crons_affected":     { "type": "array", "items": { "type": "string" } }
+        },
+        "required": ["symbol", "callers", "endpoints_affected", "crons_affected"]
+      }
+    },
+    "summary":         { "type": "string" },
+    "degraded":        { "type": "boolean" },
+    "degraded_reason": { "anyOf": [{ "enum": ["flag_off", "index_failed", "index_partial", "repo_too_large", "no_data"] }, { "type": "null" }] },
+    "data_notice":     { "type": "string" },
+    "hint":            { "type": "string" }
+  },
+  "required": ["repo", "pr", "changed_symbols", "downstream", "summary", "degraded", "degraded_reason", "data_notice"]
+}
+```
+Flow: resolve repo → resolve PR (`by-number`) → `GET /pulls/:id` (only for its side effect: it syncs the PR's
+changed files from GitHub, falling back to the stored ones; `poll` and `by-number` don't) → `GET /pulls/:id/blast`.
+Without the refresh, a PR never opened in the web UI has no `pr_files` and the map is empty (`no_data`) while the UI
+shows the full map. A 404 from either call is E4.
+annotations: `{ "title": "Get DevDigest blast radius", "readOnlyHint": true, "openWorldHint": false }`
+Errors: E1–E4 (a 404 from the blast route → E4). `downstream` empty → `hint: "No callers found for the changed
+symbols of {repo}#{pr}."`; `degraded` → `hint` adds `"The repo index is incomplete, so callers may be missing; resync
+the repo in DevDigest to rebuild it."` (both sentences when both hold).
+API: `GET /pulls/:id/blast`; the body is returned unchanged (grouping, endpoint attribution and degradation are
+server rules, [server/specs/M4-blast-radius.md](../../server/specs/M4-blast-radius.md) D3/D4). The text block is the
+compact JSON of `structuredContent`; `summary` is the short rendering. `enforceBudget` does not trim `downstream`
+(accepted risk, see that spec's "Known limitations").
 
 ### Server `instructions`
 > DevDigest reviews pull requests with AI agents. Workflow: call list_agents, then run_agent_on_pr(repo 'owner/name',

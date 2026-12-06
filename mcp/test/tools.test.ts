@@ -2,7 +2,12 @@ import type { CallToolResult } from '@modelcontextprotocol/client';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { z } from 'zod';
 import { SERVER_INSTRUCTIONS } from '../src/server.js';
-import { GetConventionsOutput, GetFindingsOutput, ListAgentsOutput } from '../src/tools/output-schemas.js';
+import {
+  GetBlastRadiusOutput,
+  GetConventionsOutput,
+  GetFindingsOutput,
+  ListAgentsOutput,
+} from '../src/tools/output-schemas.js';
 import { connect } from './helpers/connect.js';
 import { fakeApi, networkError, PR_ID, REPO_ID, RUN_ID, status, testConfig, type Routes } from './helpers/fake-api.js';
 import { fixture } from './helpers/fixtures.js';
@@ -41,8 +46,8 @@ const SPEC = {
   },
   get_blast_radius: {
     description:
-      "Not implemented yet. Will show which code a pull request's changes can affect (DevDigest repo-intel blast radius). Returns an error today; use get_findings for review results or get_conventions for repo rules.",
-    annotations: { title: 'DevDigest blast radius (not implemented)', readOnlyHint: true, openWorldHint: false },
+      "Show what a pull request's changes can affect, from DevDigest's repo index: changed symbols, their callers (file:line), and the HTTP endpoints and cron jobs behind those callers. Read-only, no LLM cost. degraded=true means the index is incomplete; degraded_reason says why.",
+    annotations: { title: 'Get DevDigest blast radius', readOnlyHint: true, openWorldHint: false },
     required: ['repo', 'pr'],
   },
 } as const;
@@ -128,13 +133,10 @@ describe('tools/list', () => {
     expect(byName.list_agents!.include_disabled).toMatchObject({ type: 'boolean', default: false });
   });
 
-  it('has an outputSchema for every tool except the stub', async () => {
+  it('has an outputSchema for every tool', async () => {
     const { client } = await setup();
     const { tools } = await client.listTools();
-    for (const tool of tools) {
-      if (tool.name === 'get_blast_radius') expect(tool.outputSchema).toBeUndefined();
-      else expect(tool.outputSchema?.type).toBe('object');
-    }
+    for (const tool of tools) expect(tool.outputSchema?.type, tool.name).toBe('object');
   });
 
   it('serves the exact short instructions', async () => {
@@ -333,16 +335,58 @@ describe('forward-leading errors', () => {
   });
 });
 
-describe('get_blast_radius (stub)', () => {
-  it('always returns isError naming getBlastRadius and the alternatives, without calling the API', async () => {
-    const { call, calls } = await setup();
-    const result = await call('get_blast_radius', { repo: 'acme/web', pr: 42 });
-    expect(result.structuredContent).toBeUndefined();
-    const body = JSON.parse(expectError(result)) as { error: string; next: string };
-    expect(body.error).toBe(
-      'get_blast_radius is not implemented yet (planned M4 homework: expose RepoIntelService.getBlastRadius over HTTP).',
+describe('get_blast_radius', () => {
+  it('calls the blast route once and returns its body with repo, pr and the data notice', async () => {
+    const { call, callsTo, calls } = await setup();
+    const out = expectOk(await call('get_blast_radius', { repo: 'acme/web', pr: 42 }), GetBlastRadiusOutput);
+    expect(callsTo(`GET /pulls/${PR_ID}/blast`)).toHaveLength(1);
+    // The PR detail is opened first so the server syncs the PR's files before reading the map.
+    const targets = calls.map((c) => `${c.method} ${c.target}`);
+    expect(targets.indexOf(`GET /pulls/${PR_ID}`)).toBeGreaterThanOrEqual(0);
+    expect(targets.indexOf(`GET /pulls/${PR_ID}`)).toBeLessThan(targets.indexOf(`GET /pulls/${PR_ID}/blast`));
+    expect(out).toEqual({ repo: 'acme/web', pr: 42, ...fixture<object>('blast'), data_notice: DATA_NOTICE });
+    expect(out.hint).toBeUndefined();
+  });
+
+  it('hints when the index is incomplete and nothing calls the changed symbols', async () => {
+    const { call } = await setup({
+      [`GET /pulls/${PR_ID}/blast`]: {
+        changed_symbols: [],
+        downstream: [],
+        summary: '0 symbols · 0 callers · 0 endpoints · 0 crons',
+        degraded: true,
+        degraded_reason: 'no_data',
+      },
+    });
+    const out = expectOk(await call('get_blast_radius', { repo: 'acme/web', pr: 42 }), GetBlastRadiusOutput);
+    expect(out).toMatchObject({ degraded: true, degraded_reason: 'no_data' });
+    expect(out.hint).toBe(
+      'No callers found for the changed symbols of acme/web#42. The repo index is incomplete, so callers may be missing; resync the repo in DevDigest to rebuild it.',
     );
-    expect(body.next).toBe('Use get_findings for review results or get_conventions for repo rules.');
-    expect(calls).toHaveLength(0);
+  });
+
+  it('a 404 from the blast route is E4 (PR not imported)', async () => {
+    const { call } = await setup({ [`GET /pulls/${PR_ID}/blast`]: status(404, 'not_found', 'Pull request not found') });
+    const body = JSON.parse(expectError(await call('get_blast_radius', { repo: 'acme/web', pr: 42 }))) as {
+      error: string;
+      next: string;
+    };
+    expect(body.error).toBe('PR #42 is not imported for acme/web.');
+  });
+
+  it('a 404 from the PR detail is E4 and the blast route is not called', async () => {
+    const { call, callsTo } = await setup({ [`GET /pulls/${PR_ID}`]: status(404, 'not_found', 'Pull request not found') });
+    const body = JSON.parse(expectError(await call('get_blast_radius', { repo: 'acme/web', pr: 42 }))) as { error: string };
+    expect(body.error).toBe('PR #42 is not imported for acme/web.');
+    expect(callsTo(`GET /pulls/${PR_ID}/blast`)).toHaveLength(0);
+  });
+
+  it('an unknown repo is E3 without calling the blast route', async () => {
+    const { call, callsTo } = await setup();
+    const body = JSON.parse(expectError(await call('get_blast_radius', { repo: 'acme/other', pr: 42 }))) as {
+      next: string;
+    };
+    expect(body.next).toContain('Add repository');
+    expect(callsTo(`GET /pulls/${PR_ID}/blast`)).toHaveLength(0);
   });
 });

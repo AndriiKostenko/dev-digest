@@ -2,7 +2,7 @@
 // and validates structuredContent against them. Nullable fields use `.nullable()`: Zod 4 emits
 // `type: [T, "null"]` for plain primitives and `anyOf` for enums and constrained types (valid JSON Schema 2020-12).
 import { z } from 'zod';
-import { SEVERITIES } from '../api/schemas.js';
+import { BlastRadius, SEVERITIES } from '../api/schemas.js';
 
 export const ResponseFormat = z.enum(['concise', 'detailed']);
 export type ResponseFormat = z.infer<typeof ResponseFormat>;
@@ -106,3 +106,13 @@ export const GetConventionsOutput = z.object({
   hint: z.string().optional(),
 });
 export type GetConventionsOutput = z.infer<typeof GetConventionsOutput>;
+
+/** The `GET /pulls/:id/blast` body unchanged, plus the PR identity, the data notice and an optional hint. */
+export const GetBlastRadiusOutput = z.object({
+  repo: z.string(),
+  pr: z.number().int(),
+  ...BlastRadius.shape,
+  data_notice: z.string(),
+  hint: z.string().optional(),
+});
+export type GetBlastRadiusOutput = z.infer<typeof GetBlastRadiusOutput>;

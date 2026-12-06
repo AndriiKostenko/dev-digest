@@ -65,7 +65,7 @@ imported, which the web UI does on the repo's Pull Requests page).
 | `run_agent_on_pr` | Runs one agent on a PR (`repo`, `pr`, `agent`) and waits for the verdict, score and findings. If that agent is already reviewing the PR, it waits for that run instead of starting a second one. Uses a paid LLM. | write |
 | `get_findings` | Returns findings of finished reviews (`repo`, `pr`; optional `run_id`, `agent`, `severity`, `limit`, `response_format`). Without `run_id`: the latest review of each agent. No LLM cost. | read |
 | `get_conventions` | Returns the repo's coding conventions (`accepted` by default; `status`, `limit`, `response_format`). | read |
-| `get_blast_radius` | Stub. Always returns an error that points to `get_findings` and `get_conventions`. | read |
+| `get_blast_radius` | Shows what a PR's changes can affect (`repo`, `pr`): changed symbols, their callers as `file:line`, and the HTTP endpoints and cron jobs behind them, from the repo index. `degraded: true` means the index is incomplete. No LLM cost. | read |
 
 ## Long runs
 

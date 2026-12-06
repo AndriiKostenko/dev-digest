@@ -1,36 +1,55 @@
 import type { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
-import { ToolError, toToolResult } from '../errors.js';
-import { prInput, repoInput } from './shared.js';
+import { DATA_NOTICE, enforceBudget } from '../format.js';
+import { GetBlastRadiusOutput } from './output-schemas.js';
+import { prInput, prScoped, repoInput, runTool, toolResult, type ToolDeps } from './shared.js';
 
 export const GET_BLAST_RADIUS_DESCRIPTION =
-  "Not implemented yet. Will show which code a pull request's changes can affect (DevDigest repo-intel blast radius). " +
-  'Returns an error today; use get_findings for review results or get_conventions for repo rules.';
+  "Show what a pull request's changes can affect, from DevDigest's repo index: changed symbols, their callers " +
+  '(file:line), and the HTTP endpoints and cron jobs behind those callers. Read-only, no LLM cost. degraded=true ' +
+  'means the index is incomplete; degraded_reason says why.';
 
 const GetBlastRadiusInput = z.strictObject({
   repo: repoInput("Repository as 'owner/name'."),
   pr: prInput('Pull request number.'),
 });
+type GetBlastRadiusInput = z.output<typeof GetBlastRadiusInput>;
 
-/**
- * Stub (D8): no outputSchema, no API call, always an error. Homework entry point:
- * `RepoIntelService.getBlastRadius` (server/src/modules/repo-intel/service.ts).
- */
-export function registerGetBlastRadius(server: McpServer): void {
+export function registerGetBlastRadius(server: McpServer, deps: ToolDeps): void {
   server.registerTool(
     'get_blast_radius',
     {
-      title: 'DevDigest blast radius (not implemented)',
+      title: 'Get DevDigest blast radius',
       description: GET_BLAST_RADIUS_DESCRIPTION,
       inputSchema: GetBlastRadiusInput,
-      annotations: { title: 'DevDigest blast radius (not implemented)', readOnlyHint: true, openWorldHint: false },
+      outputSchema: GetBlastRadiusOutput,
+      annotations: { title: 'Get DevDigest blast radius', readOnlyHint: true, openWorldHint: false },
     },
-    () =>
-      toToolResult(
-        new ToolError(
-          'get_blast_radius is not implemented yet (planned M4 homework: expose RepoIntelService.getBlastRadius over HTTP).',
-          'Use get_findings for review results or get_conventions for repo rules.',
-        ),
-      ),
+    (args) => runTool('get_blast_radius', () => getBlastRadius(deps, args)),
   );
+}
+
+/** Passes the server's map through unchanged; grouping, attribution and degradation are the server's rules. */
+async function getBlastRadius(deps: ToolDeps, args: GetBlastRadiusInput) {
+  const repo = await deps.resolver.resolveRepo(args.repo);
+  const pull = await deps.resolver.resolvePr(repo.id, repo.full_name, args.pr);
+  const scope = { repoId: repo.id, repoFullName: repo.full_name, number: args.pr };
+  // Same order as the PR page: open the PR first so its changed files are synced, otherwise a PR never opened in
+  // the browser has no `pr_files` and the map comes back empty (`no_data`).
+  const body = await prScoped(deps, scope, async () => {
+    await deps.api.refreshPull(pull.id);
+    return deps.api.getBlastRadius(pull.id);
+  });
+
+  const out: GetBlastRadiusOutput = { repo: repo.full_name, pr: args.pr, ...body, data_notice: DATA_NOTICE };
+  const hint = blastHint(body.degraded, body.downstream.length === 0, `${repo.full_name}#${args.pr}`);
+  if (hint !== undefined) out.hint = hint;
+  return toolResult(enforceBudget(out));
+}
+
+function blastHint(degraded: boolean, empty: boolean, pr: string): string | undefined {
+  const parts: string[] = [];
+  if (empty) parts.push(`No callers found for the changed symbols of ${pr}.`);
+  if (degraded) parts.push('The repo index is incomplete, so callers may be missing; resync the repo in DevDigest to rebuild it.');
+  return parts.length > 0 ? parts.join(' ') : undefined;
 }

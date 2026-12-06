@@ -38,11 +38,19 @@ describe('shared contracts still satisfy the local boundary schemas', () => {
     expectTypeOf<Shared.ReviewRecord[]>().toMatchTypeOf<In<typeof Local.ReviewRecordList>>();
   });
 
+  it('blast radius', () => {
+    expectTypeOf<Shared.ChangedSymbol>().toMatchTypeOf<In<typeof Local.ChangedSymbol>>();
+    expectTypeOf<Shared.BlastCaller>().toMatchTypeOf<In<typeof Local.BlastCaller>>();
+    expectTypeOf<Shared.DownstreamImpact>().toMatchTypeOf<In<typeof Local.DownstreamImpact>>();
+    expectTypeOf<Shared.BlastRadius>().toMatchTypeOf<In<typeof Local.BlastRadius>>();
+  });
+
   it('enums', () => {
     expectTypeOf<Shared.Severity>().toMatchTypeOf<In<typeof Local.Severity>>();
     expectTypeOf<Shared.FindingCategory>().toMatchTypeOf<In<typeof Local.FindingCategory>>();
     expectTypeOf<Shared.Verdict>().toMatchTypeOf<In<typeof Local.Verdict>>();
     expectTypeOf<Shared.ConventionStatus>().toMatchTypeOf<In<typeof Local.ConventionStatus>>();
+    expectTypeOf<Shared.BlastDegradedReason>().toMatchTypeOf<In<typeof Local.BlastDegradedReason>>();
   });
 });
 

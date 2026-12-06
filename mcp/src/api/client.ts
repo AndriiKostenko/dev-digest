@@ -3,8 +3,10 @@ import { log } from '../log.js';
 import {
   AgentList,
   ApiErrorBody,
+  BlastRadius,
   CancelRunResponse,
   ConventionList,
+  PullDetailRef,
   PullRef,
   RepoList,
   ReviewRecordList,
@@ -97,6 +99,18 @@ export class DevDigestApi {
 
   listConventions(repoId: string, opts?: RequestOptions) {
     return this.request('GET', `/repos/${seg(repoId)}/conventions`, ConventionList, undefined, opts);
+  }
+
+  /**
+   * Opens the PR detail, which refreshes its changed files (`pr_files`) from GitHub; the server falls back to the
+   * stored files when GitHub is unreachable. `poll` and `by-number` don't sync files, and blast reads them.
+   */
+  refreshPull(prId: string, opts?: RequestOptions) {
+    return this.request('GET', `/pulls/${seg(prId)}`, PullDetailRef, undefined, opts);
+  }
+
+  getBlastRadius(prId: string, opts?: RequestOptions) {
+    return this.request('GET', `/pulls/${seg(prId)}/blast`, BlastRadius, undefined, opts);
   }
 
   private async request<S extends z.ZodType>(
