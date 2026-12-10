@@ -342,3 +342,11 @@ Measured on the M3 branch: about 60k tokens per agent before the diff matters, 2
 - **One-line replies**: reviewer, spec and verifier agents reply with one count line; the JSON file is the record.
 - **Merged branch**: when the base already has a merge of the branch, its name no longer selects a spec (rule b).
   Follow-up commits otherwise brought the whole merged spec back as "missing" (17 WARNINGs on M3).
+
+## Implementation notes (2026-12-10): spec-creator specs
+
+- **Spec globs** (step 1.9): `routing.json` `specs` also matches `<module>/specs/SPEC-*.md` (written by the
+  spec-creator agent) besides `M*-*.md` and `docs/specs/*.md`. `docs/specs/` holds only cross-module specs.
+- **Slug**: `specSlug` strips an `M<n>-` or `SPEC-<nn>-` prefix, so `SPEC-07-pr-digest.md` matches branch
+  `feat/pr-digest`.
+- **README files** in spec folders are not specs and are never matched.

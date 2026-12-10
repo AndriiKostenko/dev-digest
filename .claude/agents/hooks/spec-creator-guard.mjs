@@ -7,7 +7,7 @@
 // M*-*.md specs, specs/README.md or design files. A change to an approved spec is a new draft with `Supersedes:`.
 // Reads follow implementer-guard (repo only, no .env), except images: the user may hand over design screenshots
 // from anywhere (~/Downloads, Desktop), so Read of an image file is allowed outside the repo too.
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { isAbsolute, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { checkFile, checkGrep, toRepoPath } from './implementer-guard.mjs';
@@ -40,7 +40,7 @@ const setsOtherStatus = (text) =>
 export function checkSpecCreatorFile(toolName, toolInput, projectDir, readCurrent = defaultRead) {
   const ti = toolInput ?? {};
   const filePath = ti.file_path ?? ti.notebook_path;
-  if (toolName === 'Read' && typeof filePath === 'string' && isAbsolute(filePath) && IMAGE.test(filePath)) return null;
+  if (toolName === 'Read' && isImageFile(filePath)) return null;
   // Outside-repo and .env checks only; the write allowlist below is stricter than implementer-guard's deny-list.
   const base = checkFile('Read', filePath, projectDir);
   if (base) return base;
@@ -87,6 +87,16 @@ export function applyEdits(text, edits) {
     out = e?.replace_all ? out.split(from).join(to) : out.replace(from, () => to);
   }
   return out;
+}
+
+/** An absolute path whose real target (symlinks resolved) is an image file; a `*.png` link to `~/.ssh/id_rsa` is not. */
+export function isImageFile(filePath) {
+  if (typeof filePath !== 'string' || !isAbsolute(filePath) || !IMAGE.test(filePath)) return false;
+  try {
+    return IMAGE.test(realpathSync(filePath));
+  } catch {
+    return true; // missing file: Read fails on its own, and there is nothing to leak
+  }
 }
 
 function defaultRead(abs) {

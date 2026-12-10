@@ -1038,6 +1038,13 @@ test('spec-creator guard: only Status: draft, and never on approved or implement
   }
   for (const f of ['/Users/u/Downloads/notes.md', '/Users/u/.ssh/id_rsa', '/etc/passwd']) assert.notEqual(checkSpecCreatorFile('Read', { file_path: f }, P), null, f);
   assert.notEqual(checkSpecCreatorFile('Write', { file_path: '/Users/u/Downloads/a.png', content: 'x' }, P, () => null), null, 'images are read-only');
+  const dir = mkdtempSync(join(tmpdir(), 'sc-img-'));
+  writeFileSync(join(dir, 'secret.txt'), 'token');
+  writeFileSync(join(dir, 'real.png'), 'png');
+  symlinkSync(join(dir, 'secret.txt'), join(dir, 'mock.png'));
+  symlinkSync(join(dir, 'real.png'), join(dir, 'alias.png'));
+  assert.notEqual(checkSpecCreatorFile('Read', { file_path: join(dir, 'mock.png') }, P), null, 'a *.png symlink to a non-image is refused');
+  assert.equal(checkSpecCreatorFile('Read', { file_path: join(dir, 'alias.png') }, P), null, 'a *.png symlink to an image is fine');
   assert.notEqual(checkSpecCreatorFile('Write', { file_path: 'Server/Specs/m5-x.md', content: SPEC_OK }, ROOT, () => null), null);
 });
 
