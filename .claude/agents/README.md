@@ -8,13 +8,13 @@ files. Read those before changing behaviour.
 
 | Agent | Responsibility | Model | Tools | Preloaded skills | Hard limits (hooks) |
 |---|---|---|---|---|---|
-| [spec-creator](spec-creator.md) | Writes a draft feature spec with EARS criteria (`<module>/specs/SPEC-NN-<slug>.md`, or `docs/specs/` when it spans modules) from the request and the design sources the user gives; asks blocking questions first, the rest inline | `opus` | Read, Grep, Glob, Write, Edit, Bash, Figma `create_session`/`get_metadata`/`get_screenshot` | — | [spec-creator-guard](hooks/spec-creator-guard.mjs), [planner-readonly-bash](hooks/planner-readonly-bash.mjs), [spec-creator-stop-check](hooks/spec-creator-stop-check.mjs) |
+| [spec-creator](spec-creator.md) | Answers **what and why**: writes a draft feature spec with EARS criteria (`<module>/specs/SPEC-NN-<slug>.md`, or `docs/specs/` when it spans modules) from the request, the design sources and the system state from devdigest-mcp; walks six clarification categories (C1–C6), asks blocking questions first and marks every other gap `[NEEDS CLARIFICATION: Qn]` instead of guessing | `opus` | Read, Grep, Glob, Write, Edit, Bash, Skill, devdigest-mcp `list_agents`/`get_conventions`/`get_findings`/`get_blast_radius` (read-only; no `run_agent_on_pr`), Figma `create_session`/`get_metadata`/`get_screenshot` | security | [spec-creator-guard](hooks/spec-creator-guard.mjs), [planner-readonly-bash](hooks/planner-readonly-bash.mjs), [spec-creator-stop-check](hooks/spec-creator-stop-check.mjs) |
 | [researcher](researcher.md) | Answers one concrete question from the repo, external sources, or both, with evidence | `sonnet` | Read, Grep, Glob, Bash, WebSearch, WebFetch | — | [planner-readonly-bash](hooks/planner-readonly-bash.mjs) |
-| [implementation-planner](implementation-planner.md) | Checks the existing requirements and turns them into a Development Plan that respects modules, INSIGHTS, architecture skills and the skills the implementer will apply, with recommendations and questions for the user (always: single- vs multi-agent). Never writes specs | `opus` | Read, Grep, Glob, Bash, Skill | onion-architecture, frontend-ui-architecture, zod, postgresql-table-design | [planner-readonly-bash](hooks/planner-readonly-bash.mjs), [planner-stop-check](hooks/planner-stop-check.mjs) |
+| [implementation-planner](implementation-planner.md) | Answers **how and in what order**: turns an approved spec (no `[NEEDS CLARIFICATION]` left) into a Development Plan whose every step names the AC IDs it covers; does not clarify requirements and returns `Spec needed` without an approved spec | `opus` | Read, Grep, Glob, Bash, Skill | onion-architecture, frontend-ui-architecture, zod, postgresql-table-design | [planner-readonly-bash](hooks/planner-readonly-bash.mjs), [planner-stop-check](hooks/planner-stop-check.mjs) |
 | [implementer](implementer.md) | Executes an approved plan in `client/` and `server/`, runs the touched packages' checks, reports with evidence | `inherit` | Read, Edit, Write, Grep, Glob, Bash, Skill | onion-architecture, frontend-ui-architecture, zod | [implementer-guard](hooks/implementer-guard.mjs), [implementer-stop-check](hooks/implementer-stop-check.mjs) |
 | [test-writer](test-writer.md) | Writes client, server and reviewer-core tests with the project testing skills; proves each test can fail; reports suspected bugs | `inherit` | Read, Edit, Write, Grep, Glob, Bash, Skill | — (loads per test file) | [test-writer-guard](hooks/test-writer-guard.mjs), [implementer-stop-check](hooks/implementer-stop-check.mjs) `--agent test-writer` |
 | [architecture-reviewer](architecture-reviewer.md) | Checks changed files against the onion rings and client structure rules: `lint:arch` first, then what rules can't express | `opus` | Read, Grep, Glob, Bash | onion-architecture, frontend-ui-architecture | [reviewer-readonly-bash](hooks/reviewer-readonly-bash.mjs) `--profile arch`, [reviewer-stop-check](hooks/reviewer-stop-check.mjs) |
-| [plan-verifier](plan-verifier.md) | Checks finished code against every plan step, test-plan bullet, spec requirement and out-of-scope item | `opus` | Read, Grep, Glob, Bash | — | [reviewer-readonly-bash](hooks/reviewer-readonly-bash.mjs) `--profile verify`, [reviewer-stop-check](hooks/reviewer-stop-check.mjs) |
+| [plan-verifier](plan-verifier.md) | Final read-only step: checks finished code against every spec AC (by its `[Verify]` kind), plan step, test-plan bullet and out-of-scope item | `opus` | Read, Grep, Glob, Bash | — | [reviewer-readonly-bash](hooks/reviewer-readonly-bash.mjs) `--profile verify`, [reviewer-stop-check](hooks/reviewer-stop-check.mjs) |
 | [doc-writer](doc-writer.md) | Documents implemented behaviour in the right docs location, with Mermaid diagrams and grounded code references | `sonnet` | Read, Write, Edit, Grep, Glob, Bash | mermaid-diagram | [doc-writer-guard](hooks/doc-writer-guard.mjs), [planner-readonly-bash](hooks/planner-readonly-bash.mjs), [doc-writer-stop-check](hooks/doc-writer-stop-check.mjs) |
 
 No agent has the `Agent` tool, so none can start other agents. The main session chains them.
@@ -23,34 +23,42 @@ Security review is the one role still outside this set: it is planned as a separ
 
 ## Flow
 
-```
-request (+ designs) ─► spec-creator ⇄ user (blocking questions) ─► draft ─► user approves the spec ─┐
-┌──────────────────────────────────────────────────────────────────────────────────────────────────┘
-▼
-task / spec ─► implementation-planner ─► Development Plan + Questions ─► user answers (Q1: single / multi-agent)
-                        ▲                                                              │
-     researcher answers open questions               single ─► implementer ─► /pr-self-review full ─► PR
+spec-creator answers **what and why**, implementation-planner **how and in what order**, plan-verifier closes the
+chain by checking every AC.
 
-                                                     multi  ─► implementer ─► test-writer (optional)
-                                                                                     │
-                                                     architecture-reviewer + plan-verifier (parallel)
-                                                                                     │
-                                                     fixes ─► doc-writer ─► /pr-self-review full ─► PR
+```
+request (+ designs, devdigest-mcp state) ─► spec-creator ⇄ user (blocking questions, C1–C6)
+        ─► draft with [NEEDS CLARIFICATION] markers ⇄ user settles every marker ─► user approves the spec ─┐
+┌────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+▼
+approved spec (AC-1…n) ─► implementation-planner ─► Development Plan (every step Covers AC-n) + Questions
+        │                        ▲                                   ─► user answers (Q1: single / multi-agent)
+        │ Spec needed ─► back to spec-creator          researcher answers technical questions │
+        ▼                                                                                      ▼
+  single ─► implementer ───────────────────────────────────────────────► plan-verifier (final) ─► /pr-self-review full ─► PR
+  multi  ─► implementer ─► test-writer ─► architecture-reviewer ─► fixes ─► doc-writer ─► plan-verifier (final) ─► /pr-self-review full ─► PR
 ```
 
 The implementation-planner cannot ask the user itself. The main session puts the plan's "Questions for the user"
-(Q1 is always single-agent vs multi-agent) to the user with AskUserQuestion. If an answer overturns an assumption,
-it continues the planner via SendMessage for a revised plan. In single-agent mode only the implementer (or the main
-session) and `/pr-self-review` run. Specs are written by spec-creator (or by people), never by the planner.
+(Q1 is always single-agent vs multi-agent) to the user with AskUserQuestion. Its questions are about how only
+(mode, technical trade-offs, PR split); it never clarifies requirements. If it returns `Spec needed`, the main
+session runs spec-creator with the reason and then plans again. If an answer overturns an assumption, it continues
+the planner via SendMessage for a revised plan. In single-agent mode the implementer (or the main session), then
+plan-verifier and `/pr-self-review` run. Specs are written by spec-creator (or by people), never by the planner.
+
+**Final step.** plan-verifier always runs last, read-only, after every agent that changes files, and before
+`/pr-self-review`. It needs the plan text; it reads the spec from the plan's `Spec:` line. When its Spec status
+says "ready" and the user has settled every `Needs runtime` AC, the main session sets `Status: implemented`.
 
 **Spec loop.** spec-creator cannot ask the user. The main session:
 1. starts it with the feature request and every design source the user gave: text, Figma links, screenshot paths
    (inside or outside the repo), the screens or code to compare with;
 2. while the report says `BLOCKING QUESTIONS` (no file yet), asks its "Questions for the user" with AskUserQuestion
    (≤ 4 per round, options as written) and sends the answers back with SendMessage to the same agent;
-3. on `DRAFT READY`, shows the user the draft path and its inline Open questions; the user's answers or comments go
-   back the same way;
-4. when the user approves, sets `Status: approved` itself. spec-creator never sets it.
+3. on `DRAFT READY`, shows the user the draft path, its `[NEEDS CLARIFICATION]` markers and Open questions; the
+   user's answers or comments go back the same way until no marker is left;
+4. when the user approves a draft without markers, sets `Status: approved` itself. spec-creator never sets it,
+   and implementation-planner refuses a spec with a marker left.
 
 architecture-reviewer is the earlier whole-change pass. `/pr-self-review` stays the authoritative gate and
 reviews with the same skills.
@@ -59,14 +67,14 @@ reviews with the same skills.
 
 | Agent | Needs in its prompt | Returns | Returns instead when blocked |
 |---|---|---|---|
-| spec-creator | The feature request and design sources (text, Figma links, screenshot paths, code to compare); on resume, the user's answers or comments | Spec Report: spec path, state (`BLOCKING QUESTIONS` without a file / `DRAFT READY`), summary, design review highlights, blocking Questions for the user (options, recommended first), the draft's Open questions, proposed edits outside the spec | `Clarification needed` |
+| spec-creator | The feature request and design sources (text, Figma links, screenshot paths, code to compare), the repo `owner/name` and a motivating PR number if any (for devdigest-mcp); on resume, the user's answers or comments | Spec Report: spec path, state (`CLARIFICATION NEEDED` or `BLOCKING QUESTIONS` without a file / `DRAFT READY`), summary, design review highlights, blocking Questions for the user (options, recommended first), the draft's Open questions, proposed edits outside the spec | `**State:** CLARIFICATION NEEDED` |
 | researcher | One concrete question: scope, repo vs external | Repo, external or combined research report: findings with `path:line`/URL evidence, confidence, "Not found" | `Clarification needed` (1–4 questions) |
-| implementation-planner | The task with its existing requirements (task text and/or spec in `<module>/specs/`, `docs/specs/`) | Development Plan: Goal, Scope, Requirements check, Context used, Constraints, **Skill map**, Steps (Files / Change / Acceptance / Verify), Test plan, Recommendations, Risks, Questions for the user (Q1: execution mode), Notes for reviewers | `Clarification needed` (blocking requirement gaps) |
+| implementation-planner | The approved spec path (`SPEC-NN` with AC IDs), or a technical task | Development Plan: Spec, Goal, Scope with `Deferred:` ACs, **AC coverage**, Context used, Constraints, **Skill map**, Steps (Covers AC-n / Files / Change / Acceptance / Verify), Test plan, Recommendations, Risks, Questions for the user (Q1: execution mode), Notes for reviewers | `Spec needed` (no approved spec, markers left, no AC IDs, or an AC that cannot be built as written) |
 | implementer | The **full text** of an approved Development Plan | Implementation Report: Status, per-step table with skills loaded, Changes, Verification with command output, Deviations, Blockers, facts for reviewers, follow-ups, INSIGHTS candidates | `Plan issues`, or a report with `Status: PARTIAL / BLOCKED` |
 | test-writer | The plan's Steps and Test plan plus the implementer report, or a target with its expected behaviour | Test Report: tests per plan item with mutant results, 3× runs, skipped count, Suspected bugs (`it.fails`), changed assertions, Not covered, skills loaded | `Clarification needed`, or `Status: BLOCKED` |
 | architecture-reviewer | Base ref (default `origin/main`); optionally the plan's and implementer's reviewer notes | Architecture Review: verdict, Deterministic checks (`lint:arch`, baseline count), Findings with `path:line` and rule, Pre-existing, Checked and clean, Not verifiable | `Nothing to review` |
-| plan-verifier | The full plan text; optionally spec paths, implementer report, base ref | Plan Verification Report: matrix `S/T/R/O` × method × verdict (`Met / Partially met / Not met / Not verifiable / Needs runtime`) × evidence, Unplanned changes, Checks run, Contradictions | `Clarification needed`, `Nothing implemented` |
-| doc-writer | The plan plus the plan-verifier report, or other material plus the audience | Documentation pages, plus a Documentation Report: files with Diátaxis type, Claims checked (`path:line`), Diagrams, Not documented, Proposed edits outside docs | `Clarification needed` |
+| plan-verifier | The full plan text (its `Spec:` line names the spec); optionally the implementer, test-writer and doc-writer reports, base ref | Plan Verification Report: matrix `AC/S/T/O` × method × verdict (`Met / Partially met / Not met / Not verifiable / Needs runtime`) × evidence, Unplanned changes, Checks run, Contradictions | `Clarification needed`, `Nothing implemented` |
+| doc-writer | The plan plus the implementer report and spec, or other material plus the audience | Documentation pages, plus a Documentation Report: files with Diátaxis type, Claims checked (`path:line`), Diagrams, Not documented, Proposed edits outside docs | `Clarification needed` |
 
 Agents never write their reports to files. The main session saves a plan if needed and records INSIGHTS
 candidates via `/engineering-insights`.
@@ -99,9 +107,9 @@ session's mode (see root [INSIGHTS.md](../../INSIGHTS.md)). The project-wide pr-
 | `doc-writer-guard` | PreToolUse Write, Edit, MultiEdit, NotebookEdit, Read, Grep | Markdown outside `docs/**`, `<module>/docs/**` and README files; specs, `docs/agent-prompts/*` (except its README), fixtures, design-specs, `server/clones/**`, `CLAUDE.md`, `INSIGHTS.md`, in any letter case; Read and Grep of `.env` |
 | `spec-creator-guard` | PreToolUse Write, Edit, MultiEdit, NotebookEdit, Read, Grep | writes anywhere but `<module>/specs/SPEC-NN-<slug>.md` and `docs/specs/SPEC-NN-<slug>.md`; editing a spec whose current `Status` is not `draft`; any `Status:` other than exactly `draft` in written text; Read and Grep outside the repo, except Read of an image (`.png`, `.jpg`, `.jpeg`, `.webp`, `.gif`: design screenshots) whose real target is also an image; Read and Grep of `.env`. Paths resolve symlinks and match case-insensitively |
 | `implementer-stop-check` | PreToolUse SubagentHandback + Stop, `--agent implementer\|test-writer` | handing back while typecheck fails in a changed package or a changed file's routed skills were not loaded. test-writer also: changed unit tests fail, or a mutant is still in place (restored from the snapshot, then reported once) |
-| `reviewer-stop-check` | PreToolUse SubagentHandback + Stop, `--agent architecture-reviewer\|plan-verifier` | a report that skips `lint:arch` for server changes or has findings without `path:line` in Location/Evidence; a matrix missing a plan step, using another verdict, or a `Met` without evidence in its Evidence column |
-| `planner-stop-check` | PreToolUse SubagentHandback + Stop (implementation-planner) | a plan (not `Clarification needed`) without a `Requirements check` section, or whose first question in `Questions for the user` is not the execution mode with both `Single agent` and `Multi-agent` and one option marked `(Recommended)` |
-| `spec-creator-stop-check` | PreToolUse SubagentHandback + Stop | handing back while a draft this run wrote misses `# Spec:`, a matching and unique `Spec ID`, `Status: draft` or a valid `Supersedes:`; misses, empties or reorders a template section; has an AC that is not `- **AC-N**` numbered 1..n, not an EARS pattern, without `shall` or with vague words; skips its `designs/SPEC-NN/` folder in Design review; or a report that does not name the spec or lacks "Questions for the user". A report without a draft passes only as `Clarification needed` or `BLOCKING QUESTIONS` with at least one question. Approved and implemented specs are never checked |
+| `reviewer-stop-check` | PreToolUse SubagentHandback + Stop, `--agent architecture-reviewer\|plan-verifier` | a report that skips `lint:arch` for server changes or has findings without `path:line` in Location/Evidence; a matrix missing a plan step or an AC of the plan's spec (deferred ACs excepted), using another verdict, a `Met` without evidence in its Evidence column, or a `Met` for a `[Verify: unit/integration]` AC whose method is not Test |
+| `planner-stop-check` | PreToolUse SubagentHandback + Stop (implementation-planner) | a plan (not `Spec needed`) whose `Spec:` line names no spec (or `none — technical`), a spec that is missing, not approved, without `**AC-N**` criteria or with a `[NEEDS CLARIFICATION]` marker; a step without `Covers:` (AC IDs or `technical — <reason>`), an AC ID the spec lacks, an AC no step covers and no `Deferred:` line names, no `AC coverage` section, a leftover `Requirements check`; or whose first question in `Questions for the user` is not the execution mode with both `Single agent` and `Multi-agent` and one option marked `(Recommended)` |
+| `spec-creator-stop-check` | PreToolUse SubagentHandback + Stop | handing back while a draft this run wrote misses `# Spec:`, a matching `Spec ID` whose number is free here, in other worktrees and at every branch tip, `Status: draft` or a valid `Supersedes:`; misses, empties or reorders a template section; has an AC that is not `- **AC-N**` numbered 1..n, not an EARS pattern, without `shall` or with vague words, or without a trailing `[Verify: unit|integration|e2e|manual]`; has a `[NEEDS CLARIFICATION]` marker that names no **Qn** in Open questions, an Open question without its category `[C1]`–`[C6]`, or an "assumption" in Open questions; skips its `designs/SPEC-NN/` folder in Design review; or a report that does not name the spec or lacks "Questions for the user". A report without a draft passes only as `CLARIFICATION NEEDED` or `BLOCKING QUESTIONS`; a run that wrote a draft cannot claim `CLARIFICATION NEEDED` with at least one question. Approved and implemented specs are never checked |
 | `doc-writer-stop-check` | PreToolUse SubagentHandback + Stop | inline code spans on added doc lines that name a path, route, identifier or alias not found in the repo |
 
 **When the checks run.** Subagents finish by calling `SubagentHandback`. This was observed in Claude Code

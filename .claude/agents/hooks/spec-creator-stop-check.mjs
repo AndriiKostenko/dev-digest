@@ -8,15 +8,19 @@
 //     `Status: draft`, a `Supersedes:` line whose paths exist (or "none");
 //   - every section of the template, non-empty and in order;
 //   - each acceptance criterion is `- **AC-N** …`, numbered 1..n, in one EARS pattern, with `shall`,
-//     and without vague words;
+//     without vague words, and ends with `[Verify: unit|integration|e2e|manual]` (one or more, comma-separated);
 //   - when <specs folder>/designs/SPEC-NN/ exists, Design review names that folder;
+//   - every `[NEEDS CLARIFICATION: Qn — …]` marker names a **Qn** listed in Open questions, every Open question
+//     names its clarification category [C1]–[C6], and no "assumption" stands in for an answer;
+//   - the number is free across the repo: this tree, the other git worktrees (their uncommitted drafts too) and
+//     the tip of every local and remote-tracking branch, so parallel worktrees do not take the same SPEC-NN;
 //   - the report has "Questions for the user" and names each checked spec. With no spec written, it must be
-//     "Clarification needed" or State BLOCKING QUESTIONS with at least one question (dialog: blocking questions
-//     first, before any draft; the rest go inline into the draft's Open questions).
+//     State CLARIFICATION NEEDED or State BLOCKING QUESTIONS with at least one question (dialog: blocking
+//     questions first, before any draft; the rest go inline into the draft's Open questions).
 // Stops blocking after MAX_BLOCKS (lib/stop-state.mjs) and fails open on its own errors.
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
-import { join, posix } from 'node:path';
+import { existsSync, readFileSync, realpathSync } from 'node:fs';
+import { join, posix, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { MAX_BLOCKS, stateFile, readBlocks, writeBlocks } from './lib/stop-state.mjs';
 import { parsePorcelain } from './implementer-stop-check.mjs';
@@ -74,6 +78,33 @@ export function parseCriteria(body) {
   }
   return { items, stray };
 }
+
+// How each criterion is checked; test-writer and plan-verifier read it to pick the test level.
+export const VERIFY_KINDS = ['unit', 'integration', 'e2e', 'manual'];
+const VERIFY_TAG = /\s*\[Verify:\s*([^\]]*)\]\s*$/i;
+
+/** Splits the trailing `[Verify: …]` tag off a criterion. `problem` is null when the tag is valid. */
+export function splitVerify(text) {
+  const m = String(text).match(VERIFY_TAG);
+  if (!m) return { text: String(text), kinds: [], problem: `missing "[Verify: ${VERIFY_KINDS.join('|')}]" at the end` };
+  const kinds = m[1].split(',').map((k) => k.trim().toLowerCase()).filter(Boolean);
+  const bad = kinds.filter((k) => !VERIFY_KINDS.includes(k));
+  let problem = null;
+  if (!kinds.length) problem = `empty Verify tag; use ${VERIFY_KINDS.join(', ')}`;
+  else if (bad.length) problem = `unknown Verify kind (${bad.join(', ')}); use ${VERIFY_KINDS.join(', ')}`;
+  return { text: String(text).slice(0, m.index), kinds, problem };
+}
+
+// A gap the spec-creator may not guess: `[NEEDS CLARIFICATION: Q3 — file limit]`. Inline code is ignored (examples).
+const MARKER = /\[NEEDS CLARIFICATION\b([^\]]*)\]/gi;
+export const CATEGORIES = ['C1', 'C2', 'C3', 'C4', 'C5', 'C6'];
+
+/** `[NEEDS CLARIFICATION …]` markers outside inline code; `q` is the question id they name, or null. */
+export function clarificationMarkers(md) {
+  return [...stripCode(md).matchAll(MARKER)].map((m) => ({ raw: m[0], q: m[1].match(/^\s*:\s*(Q\d+)\b/i)?.[1]?.toUpperCase() ?? null }));
+}
+
+const stripMarkers = (s) => String(s).replace(MARKER, '…');
 
 const stripCode = (s) => String(s).replace(/`[^`]*`/g, '`…`');
 
@@ -145,11 +176,30 @@ export function checkSpec(md, rel, { exists, otherIds }) {
     for (const s of stray) p.push(`bullet in acceptance criteria without an AC id: "${s.slice(0, 80)}"`);
     items.forEach((it, i) => {
       if (it.n !== i + 1) p.push(`AC-${it.n}: expected AC-${i + 1} (number them 1..n without gaps or repeats)`);
-      const ears = earsProblem(it.text);
+      const verify = splitVerify(it.text);
+      if (verify.problem) p.push(`AC-${it.n}: ${verify.problem}`);
+      const ears = earsProblem(stripMarkers(verify.text));
       if (ears) p.push(`AC-${it.n}: ${ears}`);
-      const vague = vagueWords(it.text);
+      const vague = vagueWords(stripMarkers(verify.text));
       if (vague.length) p.push(`AC-${it.n}: vague wording (${vague.join(', ')}); state a measurable condition`);
     });
+  }
+
+  const open = found.find((s) => s.title === 'Open questions');
+  const questions = new Map();
+  for (const line of String(open?.body ?? '').split('\n')) {
+    const m = line.match(/^\s*[-*]\s+\*\*(Q\d+)\*\*/i);
+    if (m) questions.set(m[1].toUpperCase(), line);
+  }
+  for (const [q, line] of questions) {
+    if (!/\[C[1-6]\]/.test(line)) p.push(`Open question ${q}: name its clarification category, e.g. "- **${q}** [C5] …"`);
+  }
+  if (/\bassum(e|ed|es|ing|ption|ptions)\b/i.test(stripCode(open?.body ?? ''))) {
+    p.push('Open questions: no assumptions; mark the gap with [NEEDS CLARIFICATION: Qn — …] where the answer belongs');
+  }
+  for (const m of clarificationMarkers(md)) {
+    if (!m.q) p.push(`marker "${m.raw.slice(0, 60)}" must name its question: [NEEDS CLARIFICATION: Qn — …]`);
+    else if (!questions.has(m.q)) p.push(`marker "${m.raw.slice(0, 60)}" names ${m.q}, which is not in Open questions`);
   }
 
   const designDir = `${rel.match(SPEC_PATH)[1]}/designs/SPEC-${num}`;
@@ -163,8 +213,10 @@ export function checkSpec(md, rel, { exists, otherIds }) {
 /** Problems with the hand-back report itself. */
 export function checkReport(report, specPaths) {
   const r = String(report ?? '');
-  if (/Clarification needed/i.test(r)) return [];
+  const clarification = /\*\*State:\*\*\s*CLARIFICATION NEEDED/i.test(r) || /^\s*(#{1,4}\s+)?Clarification needed\b/i.test(r);
+  if (clarification && !specPaths.length) return [];
   const p = [];
+  if (clarification) p.push('CLARIFICATION NEEDED is for a request with no feature to spec; this run wrote a draft, so return DRAFT READY or BLOCKING QUESTIONS');
   if (!/^#{2,3}\s+Spec Report\b/m.test(r)) p.push('report must start with "## Spec Report — <feature>"');
   for (const sp of specPaths) if (!r.includes(sp)) p.push(`report does not name ${sp}`);
   const q = r.match(/^#{3,4}\s+Questions for the user\b[^\n]*\n([\s\S]*?)(?=^#{2,4}\s|(?![\s\S]))/m);
@@ -174,20 +226,55 @@ export function checkReport(report, specPaths) {
     const asked = q && /\*\*Q\d+\b/.test(q[1]);
     if (!blocking || !asked) {
       p.push('no spec draft was written: either write the draft (non-blocking questions go into its Open questions), ' +
-        'or return "**State:** BLOCKING QUESTIONS" with the blocking **Q** blocks, or "Clarification needed"');
+        'or return "**State:** BLOCKING QUESTIONS" with the blocking **Q** blocks, or "**State:** CLARIFICATION NEEDED"');
     }
   }
   return p;
 }
 
+const gitLines = (cwd, args) =>
+  execFileSync('git', args, { cwd, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }).split('\n').filter(Boolean);
+const treeSpecs = (cwd) => gitLines(cwd, ['ls-files', '--cached', '--others', '--exclude-standard']).filter(isSpecPath);
+const SPEC_DIRS = ['server', 'client', 'reviewer-core', 'e2e', 'mcp', 'docs'].map((m) => `${m}/specs`);
+
+/** Spec files in the other worktrees and at every branch tip: path → where it was seen. Best effort. */
+export function specsElsewhere(projectDir) {
+  const out = new Map();
+  // A spec that HEAD has but the working tree no longer does was renamed or removed here: not a clash.
+  let head = new Set();
+  try { head = new Set(gitLines(projectDir, ['ls-tree', '-r', '--name-only', 'HEAD', '--', ...SPEC_DIRS])); } catch { /* no commits yet */ }
+  const gone = (f) => head.has(f) && !existsSync(join(projectDir, f));
+  const add = (f, where) => { if (isSpecPath(f) && !gone(f) && !out.has(f)) out.set(f, where); };
+  try {
+    const real = (d) => { try { return realpathSync(d); } catch { return resolve(d); } };
+    const here = real(projectDir);
+    const trees = gitLines(projectDir, ['worktree', 'list', '--porcelain']).filter((l) => l.startsWith('worktree ')).map((l) => l.slice(9));
+    for (const wt of trees) {
+      if (!existsSync(wt) || real(wt) === here) continue;
+      try { for (const f of treeSpecs(wt)) add(f, `worktree ${wt}`); } catch { /* a broken worktree is skipped */ }
+    }
+  } catch { /* no worktrees */ }
+  try {
+    for (const ref of gitLines(projectDir, ['for-each-ref', '--format=%(refname:short)', 'refs/heads', 'refs/remotes'])) {
+      if (ref.endsWith('/HEAD')) continue;
+      try {
+        for (const f of gitLines(projectDir, ['ls-tree', '-r', '--name-only', ref, '--', ...SPEC_DIRS])) add(f, `branch ${ref}`);
+      } catch { /* unreadable ref */ }
+    }
+  } catch { /* no commits yet */ }
+  return out;
+}
+
 export function repoContext(projectDir) {
-  const files = execFileSync('git', ['ls-files', '--cached', '--others', '--exclude-standard'], { cwd: projectDir, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
-    .split('\n')
-    .filter(Boolean);
-  const specs = files.filter(isSpecPath);
+  const specs = treeSpecs(projectDir);
+  const elsewhere = specsElsewhere(projectDir);
+  const sameNum = (f, num) => Number(f.match(SPEC_PATH)[2]) === Number(num);
   return {
     exists: (rel) => existsSync(join(projectDir, rel)),
-    otherIds: (num, self) => specs.filter((f) => f !== self && Number(f.match(SPEC_PATH)[2]) === Number(num)),
+    otherIds: (num, self) => [
+      ...specs.filter((f) => f !== self && sameNum(f, num)),
+      ...[...elsewhere].filter(([f]) => f !== self && !specs.includes(f) && sameNum(f, num)).map(([f, where]) => `${f} (${where})`),
+    ],
   };
 }
 

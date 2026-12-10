@@ -7,7 +7,10 @@
 //                          path:line in its Location or Evidence column
 //   plan-verifier          every plan step **S<n>** from the brief has a matrix row; verdicts use the fixed
 //                          vocabulary; every `Met` row carries evidence (path:line or a backticked command) in its
-//                          Evidence column, so a backticked word in the Requirement column does not count
+//                          Evidence column, so a backticked word in the Requirement column does not count;
+//                          every AC of the plan's spec has its own row (`AC-n`, or `SPEC-NN/AC-n` with several
+//                          specs), and an AC whose `[Verify: …]` includes unit or integration is `Met` only by
+//                          the Test method
 // Fails open when the report or transcript is missing, and stops blocking after MAX_BLOCKS (lib/stop-state.mjs).
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
@@ -16,6 +19,7 @@ import { firstUserText, toolUses } from './lib/transcript.mjs';
 import { readTranscript, hookReport, afterHandback } from './lib/hook-input.mjs';
 import { MAX_BLOCKS, stateFile, readBlocks, writeBlocks } from './lib/stop-state.mjs';
 import { parsePorcelain } from './implementer-stop-check.mjs';
+import { planSpecs, specCriteria, specKey, specLoader } from './lib/spec.mjs';
 
 export const VERDICTS = ['Met', 'Partially met', 'Not met', 'Not verifiable', 'Needs runtime'];
 const LOC = /[\w./@[\]()-]+\.[A-Za-z]{1,5}:\d+/;
@@ -104,14 +108,44 @@ export function stepIds(brief) {
 }
 
 /** @returns {string[]} problems */
-export function checkVerifierReport(report, brief) {
+const ROW_ID = /^(?:[STRO]\d+|(?:SPEC-\d+\/)?AC-\d+)\b/i;
+
+/**
+ * The spec ACs the plan in `brief` must be verified against: Map "AC-3" (one spec) or "SPEC-7/AC-3" → Verify kinds.
+ * @param loadSpec (rel) => spec text, or null
+ */
+export function briefCriteria(brief, loadSpec) {
+  const out = new Map();
+  const { paths } = planSpecs(brief);
+  for (const rel of paths) {
+    const md = loadSpec(rel);
+    if (md === null) continue;
+    for (const c of specCriteria(md)) out.set(paths.length > 1 ? `${specKey(rel.match(/SPEC-(\d+)/i)?.[1] ?? 0)}/AC-${c.n}` : `AC-${c.n}`, c.kinds);
+  }
+  // ACs the plan defers are verified as not done (an O row), not as ACs.
+  const deferred = [...String(brief ?? '').matchAll(/^.*\bDeferred:(.*)$/gim)].map((m) => m[1]).join(' ');
+  for (const r of deferred.matchAll(/(?:SPEC-(\d+)\/)?AC-(\d+)/gi)) out.delete(r[1] ? `${specKey(r[1])}/AC-${Number(r[2])}` : `AC-${Number(r[2])}`);
+  return out;
+}
+
+/** Normalised row id: `S2`, `AC-3`, `SPEC-7/AC-3`. */
+const rowKey = (id) => {
+  const m = id.match(/^(?:SPEC-(\d+)\/)?AC-(\d+)/i);
+  if (!m) return id.match(/^[STRO]\d+/i)[0].toUpperCase();
+  return m[1] ? `${specKey(m[1])}/AC-${Number(m[2])}` : `AC-${Number(m[2])}`;
+};
+
+export function checkVerifierReport(report, brief, loadSpec = () => null) {
   const problems = [];
   const rows = tables(report).flatMap(({ header, rows: rs }) =>
-    rs.filter((r) => /^[STRO]\d+\b/.test(norm(cells(r)[0]))).map((row) => ({ header, row })),
+    rs.filter((r) => ROW_ID.test(norm(cells(r)[0]))).map((row) => ({ header, row })),
   );
-  const ids = new Set(rows.map(({ row }) => norm(cells(row)[0]).match(/^[STRO]\d+/)[0]));
+  const ids = new Set(rows.map(({ row }) => rowKey(norm(cells(row)[0]))));
   const missing = stepIds(brief).filter((s) => !ids.has(s));
   if (missing.length) problems.push(`No matrix row for plan step(s): ${missing.join(', ')}.`);
+  const criteria = briefCriteria(brief, loadSpec);
+  const missingAc = [...criteria.keys()].filter((k) => !ids.has(k));
+  if (missingAc.length) problems.push(`No matrix row for spec criteria: ${missingAc.join(', ')} (one row per AC, ID as in the spec).`);
   const vocab = new Map(VERDICTS.map((v) => [v.toLowerCase(), v]));
   for (const { header, row } of rows) {
     const c = cells(row);
@@ -125,6 +159,11 @@ export function checkVerifierReport(report, brief) {
     const evidence = columnText(header, row, /^evidence$/i, (r) => cells(r).at(-1) ?? '');
     if (verdict === 'Met' && !LOC.test(evidence) && !BACKTICKED.test(evidence)) {
       problems.push(`${id}: "Met" without evidence in the Evidence column (path:line or a backticked command).`);
+    }
+    const kinds = criteria.get(rowKey(id)) ?? [];
+    if (verdict === 'Met' && kinds.some((k) => k === 'unit' || k === 'integration')) {
+      const method = columnText(header, row, /^method$/i, (r) => cells(r)[3] ?? '');
+      if (!/\btest\b/i.test(method)) problems.push(`${id}: the spec says [Verify: ${kinds.join(', ')}], so "Met" needs the Test method with the test's path:line and the command you ran; otherwise "Partially met" or "Not met".`);
     }
   }
   return problems;
@@ -170,7 +209,7 @@ function main() {
     const ranLint = transcript ? toolUses(transcript).some((t) => t.name === 'Bash' && /lint:arch|depcruise/.test(String(t.input?.command ?? ''))) : undefined;
     problems = checkArchReport(report, { serverChanged, ranLint });
   } else if (agent === 'plan-verifier') {
-    problems = checkVerifierReport(report, firstUserText(transcript));
+    problems = checkVerifierReport(report, firstUserText(transcript), specLoader(projectDir));
   } else {
     process.exit(0);
   }

@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -18,9 +18,10 @@ import { takeSnapshot, restoreSnapshots, clearSnapshots, snapshotDir } from './l
 import { isDocPath, checkDocWriterFile } from './doc-writer-guard.mjs';
 import { classifySpan, extractClaims, addedLines, unresolved, pathResolves } from './doc-writer-stop-check.mjs';
 import { agentTranscriptPath, hookReport, afterHandback, isHandback } from './lib/hook-input.mjs';
-import { checkPlanReport, firstQuestion } from './planner-stop-check.mjs';
+import { checkPlanReport, firstQuestion, planSteps } from './planner-stop-check.mjs';
 import { isSpecPath, specStatus, checkSpecCreatorFile, applyEdits } from './spec-creator-guard.mjs';
-import { sections, parseCriteria, earsProblem, vagueWords, checkSpec, checkReport, writtenSpecs, SECTIONS } from './spec-creator-stop-check.mjs';
+import { sections, parseCriteria, earsProblem, vagueWords, checkSpec, checkReport, writtenSpecs, SECTIONS, splitVerify, repoContext, clarificationMarkers } from './spec-creator-stop-check.mjs';
+import { planSpecs, specCriteria } from './lib/spec.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(HERE, '..', '..', '..');
@@ -411,7 +412,7 @@ test('agent contract: no nesting, read-only tool sets, hook paths exist, preload
     'test-writer': [],
     'doc-writer': ['mermaid-diagram'],
     'implementation-planner': ['onion-architecture', 'frontend-ui-architecture', 'zod', 'postgresql-table-design'],
-    'spec-creator': [],
+    'spec-creator': ['security'],
     implementer: ['onion-architecture', 'frontend-ui-architecture', 'zod'],
   };
   for (const file of agents) {
@@ -745,26 +746,27 @@ test('agent contract: every agent with a finish check also runs it at hand-back'
 });
 
 // ── implementation-planner: plan check ──────────────────────────────────────
-const PLAN = (questions, { reqs = true } = {}) =>
-  ['## Development Plan — x', reqs ? '### Requirements check\nNo issues found' : '', '### Steps\n**S1 [server] a**',
-    '### Questions for the user', ...questions, '### Notes for reviewers\n- none'].join('\n');
+// A technical plan (no spec to read); spec-backed plans are tested at the end of the file.
+const PLAN = (questions, { reqs = false } = {}) =>
+  ['## Development Plan — x', 'Spec: none — technical (rename) · Branch `b`', reqs ? '### Requirements check\nNo issues found' : '',
+    '### Steps\n**S1 [server] a**', '- Covers: technical — rename', '### Questions for the user', ...questions, '### Notes for reviewers\n- none'].join('\n');
 const Q_MODE = '1. Execution mode? — one package. Options: a) Single agent (Recommended) b) Multi-agent: implementer → plan-verifier';
 
-test('planner check: a plan with Requirements check and the execution mode as Q1 passes', () => {
+test('planner check: a technical plan with the execution mode as Q1 passes', () => {
   assert.deepEqual(checkPlanReport(PLAN([Q_MODE, '2. Empty state? Options: a) hide (Recommended) b) show'])), []);
   assert.deepEqual(checkPlanReport(PLAN(['**Q1** Execution mode? Options: a) Multi-agent (Recommended) b) single-agent'])), []);
   assert.match(firstQuestion('intro\n1. first\n   more\n2. second'), /first\n   more$/);
 });
 
 test('planner check: missing sections, wrong Q1, one-sided options or no recommendation are blocked', () => {
-  assert.match(checkPlanReport(PLAN([Q_MODE], { reqs: false })).join('\n'), /Requirements check/);
+  assert.match(checkPlanReport(PLAN([Q_MODE], { reqs: true })).join('\n'), /Remove "Requirements check"/);
   assert.match(checkPlanReport('## Development Plan — x\n### Requirements check\nNo issues found').join('\n'), /Questions for the user/);
   assert.match(checkPlanReport(PLAN(['1. Empty state? Options: a) hide (Recommended) b) show', Q_MODE.replace('1.', '2.')])).join('\n'), /Q1 must be the execution mode/);
   assert.match(checkPlanReport(PLAN(['1. Execution mode? Options: a) Single agent (Recommended)'])).join('\n'), /both options/);
   assert.match(checkPlanReport(PLAN(['1. Execution mode? Options: a) Single agent b) Multi-agent'])).join('\n'), /\(Recommended\)/);
 });
 
-test('planner check over stdin: bad hand-back blocked, Clarification needed passes, stop after delivery is a no-op', () => {
+test('planner check over stdin: bad hand-back blocked, Spec needed passes, stop after delivery is a no-op', () => {
   const sess = fakeSession([line({ type: 'user', message: { role: 'user', content: 'plan X' } })]);
   const run = (input) => spawnSync('node', [join(HERE, 'planner-stop-check.mjs')], { input: JSON.stringify(input), encoding: 'utf8' });
   const pre = (message) => ({ hook_event_name: 'PreToolUse', tool_name: 'SubagentHandback', tool_input: { message }, ...sess });
@@ -772,7 +774,8 @@ test('planner check over stdin: bad hand-back blocked, Clarification needed pass
   assert.equal(blocked.status, 2);
   assert.match(blocked.stderr, /Plan check 1\/3 failed/);
   assert.equal(run(pre(PLAN([Q_MODE]))).status, 0);
-  assert.equal(run(pre('## Clarification needed\nNo spec.\n1. Which page?')).status, 0);
+  assert.equal(run(pre('## Spec needed\nNo spec.\nNext: run spec-creator with the task.')).status, 0);
+  assert.equal(run(pre('## Clarification needed\nNo spec.\n1. Which page?')).status, 2, 'the planner no longer asks what to build');
   const atp = join(dirname(sess.transcript_path), 'sess', 'subagents', `agent-${sess.agent_id}.jsonl`);
   writeFileSync(atp, [line({ type: 'user', message: { role: 'user', content: 'plan X' } }), T_HANDBACK(PLAN([]))].join('\n'));
   assert.equal(run({ hook_event_name: 'SubagentStop', agent_id: sess.agent_id, agent_transcript_path: atp, stop_hook_active: false }).status, 0);
@@ -967,13 +970,13 @@ const SPEC_OK = [
   '## Goals / Non-goals', '- Goal: a digest.',
   '## User stories', '- As a reviewer, I want a digest, so that I start faster.',
   '## Acceptance criteria (EARS)',
-  '- **AC-1** The PR page shall show a digest card above the diff.',
+  '- **AC-1** The PR page shall show a digest card above the diff. [Verify: unit]',
   '- **AC-2** WHEN the user opens a PR, the API shall return the digest within 2 s',
-  '  for a PR of up to 300 files.',
-  '- **AC-3** WHILE a review is running, the PR page shall show a progress bar.',
-  '- **AC-4** IF the model call fails, THEN the API shall return the deterministic digest with `degraded_reason`.',
-  '- **AC-5** WHERE the digest flag is enabled, the PR page shall show the card.',
-  '- **AC-6** WHILE the index is partial, WHEN the user opens a PR, the PR page shall show the partial marker.',
+  '  for a PR of up to 300 files. [Verify: integration]',
+  '- **AC-3** WHILE a review is running, the PR page shall show a progress bar. [Verify: unit, e2e]',
+  '- **AC-4** IF the model call fails, THEN the API shall return the deterministic digest with `degraded_reason`. [Verify: integration]',
+  '- **AC-5** WHERE the digest flag is enabled, the PR page shall show the card. [Verify: manual]',
+  '- **AC-6** WHILE the index is partial, WHEN the user opens a PR, the PR page shall show the partial marker. [Verify: e2e]',
   '## Edge cases', '- Empty PR → AC-1 shows "No changes".',
   '## Design review', 'No designs provided; reviewed the Overview tab.',
   '## Non-functional requirements', 'None.',
@@ -1054,7 +1057,8 @@ test('spec-creator check: a complete spec passes', () => {
   assert.deepEqual(sections(SPEC_OK).map((s) => s.title), SECTIONS);
   const { items, stray } = parseCriteria(sections(SPEC_OK)[3].body);
   assert.equal(items.length, 6);
-  assert.match(items[1].text, /within 2 s for a PR of up to 300 files\.$/, 'continuation lines are joined');
+  assert.match(splitVerify(items[1].text).text, /within 2 s for a PR of up to 300 files\.$/, 'continuation lines are joined');
+  assert.deepEqual(splitVerify(items[2].text).kinds, ['unit', 'e2e']);
   assert.deepEqual(stray, []);
 });
 
@@ -1083,6 +1087,45 @@ test('spec-creator check: vague words outside inline code', () => {
   assert.deepEqual(vagueWords('The API should return the list.'), ['should']);
   assert.deepEqual(vagueWords('The API shall return `fastPath` and steadfast data.'), []);
   assert.deepEqual(vagueWords('The API shall return 2 and/or 3.'), ['and/or']);
+});
+
+test('spec-creator check: every criterion names how it is verified', () => {
+  const rel = 'server/specs/SPEC-07-pr-digest.md';
+  const probs = (md) => checkSpec(md, rel, specCtx()).join('\n');
+  assert.match(probs(SPEC_OK.replace(' [Verify: unit]', '')), /AC-1: missing "\[Verify:/);
+  assert.match(probs(SPEC_OK.replace('[Verify: unit]', '[Verify: smoke]')), /AC-1: unknown Verify kind \(smoke\)/);
+  assert.match(probs(SPEC_OK.replace('[Verify: unit]', '[Verify: ]')), /AC-1: empty Verify tag/);
+  assert.match(probs(SPEC_OK.replace('a digest card above the diff. [Verify: unit]', '[Verify: unit] a digest card.')), /AC-1: missing/, 'the tag goes at the end');
+  assert.deepEqual(checkSpec(SPEC_OK.replace('[Verify: unit]', '[verify: Unit, E2E]'), rel, specCtx()), [], 'case-insensitive');
+  assert.doesNotMatch(probs(SPEC_OK.replace('[Verify: unit]', '[Verify: manual]')), /vague/, 'the tag is not checked for vague words');
+});
+
+test('spec-creator check: SPEC-NN is unique across worktrees and branches', () => {
+  const repo = mkdtempSync(join(tmpdir(), 'spec-num-'));
+  const git = (cwd, ...a) => spawnSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', ...a], { cwd, encoding: 'utf8' });
+  mkdirSync(join(repo, 'server/specs'), { recursive: true });
+  writeFileSync(join(repo, 'server/specs/SPEC-01-base.md'), 'x');
+  git(repo, 'init', '-q', '-b', 'main');
+  git(repo, 'add', '.');
+  git(repo, 'commit', '-qm', 'init');
+  // another branch committed SPEC-02; another worktree has an uncommitted SPEC-03 draft
+  git(repo, 'checkout', '-qb', 'feat/other');
+  writeFileSync(join(repo, 'server/specs/SPEC-02-other.md'), 'x');
+  git(repo, 'add', '.');
+  git(repo, 'commit', '-qm', 'other');
+  git(repo, 'checkout', '-q', 'main');
+  const wt = `${repo}-wt`;
+  git(repo, 'worktree', 'add', '-q', '-b', 'feat/wt', wt);
+  mkdirSync(join(wt, 'client/specs'), { recursive: true });
+  writeFileSync(join(wt, 'client/specs/SPEC-03-draft.md'), 'x');
+  const ctx = repoContext(repo);
+  assert.deepEqual(ctx.otherIds('01', 'server/specs/SPEC-01-base.md'), [], 'own file is not a clash');
+  assert.deepEqual(ctx.otherIds('02', 'client/specs/SPEC-02-new.md'), ['server/specs/SPEC-02-other.md (branch feat/other)']);
+  assert.deepEqual(ctx.otherIds('03', 'server/specs/SPEC-03-new.md'), [`client/specs/SPEC-03-draft.md (worktree ${realpathSync(wt)})`]);
+  assert.deepEqual(ctx.otherIds('04', 'server/specs/SPEC-04-new.md'), []);
+  // renaming the own committed spec in the working tree is not a clash with its old path
+  git(repo, 'mv', 'server/specs/SPEC-01-base.md', 'server/specs/SPEC-01-renamed.md');
+  assert.deepEqual(repoContext(repo).otherIds('01', 'server/specs/SPEC-01-renamed.md'), []);
 });
 
 test('spec-creator check: header, sections, criteria, supersedes, designs', () => {
@@ -1119,6 +1162,9 @@ test('spec-creator check: report needs the spec path and questions, unless it is
   const good = `## Spec Report — PR digest\n**Spec:** \`${sp}\`\n### Questions for the user\nNone.\n`;
   assert.deepEqual(checkReport(good, [sp]), []);
   assert.deepEqual(checkReport('Clarification needed: which feature?', []), []);
+  assert.deepEqual(checkReport('## Spec Report — ?\n**State:** CLARIFICATION NEEDED\nWhich feature?', []), []);
+  assert.ok(checkReport(`**State:** CLARIFICATION NEEDED\n${good}`, [sp]).some((p) => /this run wrote a draft/.test(p)), 'a written draft cannot hide behind a clarification');
+  assert.equal(checkReport(`${good}\nNote: no Clarification needed here.`, [sp]).length, 0, 'the phrase inside a normal report does not matter');
   assert.ok(checkReport(good.replace('### Questions for the user\nNone.\n', ''), [sp]).some((p) => /Questions for the user/.test(p)));
   assert.ok(checkReport(good, [sp, 'client/specs/SPEC-08-x.md']).some((p) => /SPEC-08/.test(p)));
   assert.ok(checkReport(good, []).some((p) => /no spec draft/.test(p)));
@@ -1174,3 +1220,88 @@ test('spec-creator hooks over stdin in a temp git repo: guard blocks, hand-back 
   writeFileSync(join(repo, sp), SPEC_OK.replace('show a progress bar', 'show a nice progress bar'));
   assert.deepEqual([handback().status, handback().status, handback().status, handback().status], [2, 2, 2, 0]);
 });
+
+// ── SDD chain: spec-creator → implementation-planner → plan-verifier ──────────
+test('spec-creator: reads system state through devdigest-mcp, never starts a review', () => {
+  const md = readFileSync(join(HERE, '..', 'spec-creator.md'), 'utf8');
+  const tools = frontmatter(md).tools;
+  for (const t of ['list_agents', 'get_conventions', 'get_findings', 'get_blast_radius']) assert.ok(tools.includes(`mcp__devdigest__${t}`), t);
+  assert.ok(!tools.some((t) => /run_agent_on_pr|^mcp__devdigest__\*$/.test(t)), 'no run_agent_on_pr');
+  for (const c of ['C1', 'C2', 'C3', 'C4', 'C5', 'C6']) assert.match(md, new RegExp(`\\| ${c} \\|`), `category ${c}`);
+});
+
+const OPEN_Q = '## Open questions\n- **Q1** [C6] What is the file limit? — marker in AC-2. Options: 300 (Recommended) / 1000.';
+const SPEC_Q = SPEC_OK
+  .replace('within 2 s', 'within [NEEDS CLARIFICATION: Q1 — latency budget] s')
+  .replace('## Open questions\nNone.', OPEN_Q);
+
+test('spec-creator check: [NEEDS CLARIFICATION] markers instead of guesses', () => {
+  const rel = 'server/specs/SPEC-07-pr-digest.md';
+  const probs = (md) => checkSpec(md, rel, specCtx()).join('\n');
+  assert.deepEqual(checkSpec(SPEC_Q, rel, specCtx()), [], 'a marker inside an EARS criterion is fine');
+  assert.deepEqual(clarificationMarkers(SPEC_Q).map((m) => m.q), ['Q1']);
+  assert.deepEqual(clarificationMarkers('see `[NEEDS CLARIFICATION: Q1]` syntax'), [], 'inline code is an example');
+  assert.match(probs(SPEC_Q.replace('[NEEDS CLARIFICATION: Q1 — latency budget]', '[NEEDS CLARIFICATION: latency]')), /must name its question/);
+  assert.match(probs(SPEC_Q.replace('[NEEDS CLARIFICATION: Q1', '[NEEDS CLARIFICATION: Q4')), /names Q4, which is not in Open questions/);
+  assert.match(probs(SPEC_Q.replace('**Q1** [C6]', '**Q1**')), /Q1: name its clarification category/);
+  assert.match(probs(SPEC_Q.replace('Options: 300', 'Assumption in this draft: 300. Options: 300')), /no assumptions/);
+});
+
+const APPROVED = SPEC_OK.replace('Status: draft', 'Status: approved');
+const SPECS = {
+  'server/specs/SPEC-07-pr-digest.md': APPROVED,
+  'server/specs/SPEC-08-draft.md': SPEC_OK.replace(/SPEC-07/g, 'SPEC-08'),
+  'server/specs/SPEC-09-marked.md': SPEC_Q.replace(/SPEC-07/g, 'SPEC-09').replace('Status: draft', 'Status: approved'),
+  'server/specs/M4-old.md': '# M4\nStatus: approved 2026-12-01\n## Requirements\n- R1 do x',
+  'client/specs/SPEC-10-ui.md': APPROVED.replace(/SPEC-07/g, 'SPEC-10'),
+};
+const load = (rel) => SPECS[rel] ?? null;
+const SPEC_PLAN = ({ spec = '`server/specs/SPEC-07-pr-digest.md`', steps, extra = '', coverage = true } = {}) => [
+  '## Development Plan — digest', `Spec: ${spec} · Branch \`b\` @ \`abc\``, extra,
+  coverage ? '### AC coverage\n| AC | Steps | Verify | Tests |\n|---|---|---|---|\n| AC-1 | S1 | unit | a.test.ts |' : '',
+  '### Steps', ...(steps ?? ['**S1 [server] api**\n- Covers: AC-1, AC-2, AC-4\n- Change: x', '**S2 [client] card**\n- Covers: AC-3, AC-5, AC-6\n- Change: y', '**S3 [server] wiring**\n- Covers: technical — module registration']),
+  '### Questions for the user', Q_MODE,
+].join('\n');
+
+test('planner check: every step covers AC IDs of an approved spec without markers', () => {
+  assert.deepEqual(checkPlanReport(SPEC_PLAN(), load), []);
+  assert.deepEqual(planSpecs('**Spec:** `docs/specs/SPEC-01-a.md` · x').paths, ['docs/specs/SPEC-01-a.md']);
+  assert.deepEqual(specCriteria(APPROVED).map((c) => c.kinds.join('+')), ['unit', 'integration', 'unit+e2e', 'integration', 'manual', 'e2e']);
+  assert.deepEqual(planSteps(SPEC_PLAN()).map((s) => s.id), ['S1', 'S2', 'S3']);
+  const probs = (plan) => checkPlanReport(plan, load).join('\n');
+  assert.match(probs(SPEC_PLAN({ spec: '`server/specs/SPEC-08-draft.md`' })), /Status "draft", not approved[\s\S]*Spec needed/);
+  assert.match(probs(SPEC_PLAN({ spec: '`server/specs/SPEC-09-marked.md`' })), /1 \[NEEDS CLARIFICATION\] marker/);
+  assert.match(probs(SPEC_PLAN({ spec: '`server/specs/M4-old.md`' })), /no numbered \*\*AC-N\*\* criteria/);
+  assert.match(probs(SPEC_PLAN({ spec: '`server/specs/SPEC-99-x.md`' })), /does not exist/);
+  assert.match(probs(SPEC_PLAN({ spec: 'the task text' })), /"Spec:" line must name the approved spec/);
+  assert.match(probs(SPEC_PLAN().replace('- Covers: AC-3, AC-5, AC-6\n', '')), /S2: add "- Covers:/);
+  assert.match(probs(SPEC_PLAN().replace('AC-4', 'AC-9')), /S1: AC-9 does not exist[\s\S]*AC-4 is covered by no step/);
+  assert.match(probs(SPEC_PLAN().replace(', AC-6', '')), /AC-6 is covered by no step/);
+  assert.deepEqual(checkPlanReport(SPEC_PLAN({ extra: 'Deferred: AC-6 — next PR (Q2)' }).replace(', AC-6', ''), load), [], 'a deferred AC');
+  assert.match(probs(SPEC_PLAN({ coverage: false })), /Missing "### AC coverage"/);
+  assert.match(probs(SPEC_PLAN().replace('technical — module registration', 'technical')), /S3: Covers must list AC IDs, or "technical — <reason>"/);
+  assert.match(probs(SPEC_PLAN({ spec: 'none — technical (refactor)', coverage: false })), /S1: covers AC-1, AC-2, AC-4, but the plan has no spec/);
+  // several specs: AC IDs carry the spec
+  const two = '`server/specs/SPEC-07-pr-digest.md`, `client/specs/SPEC-10-ui.md`';
+  assert.match(probs(SPEC_PLAN({ spec: two })), /with several specs write "SPEC-NN\/AC-n"/);
+  const twoSteps = ['**S1 [server] api**\n- Covers: SPEC-07/AC-1, SPEC-07/AC-2, SPEC-07/AC-3, SPEC-07/AC-4, SPEC-07/AC-5, SPEC-07/AC-6',
+    '**S2 [client] ui**\n- Covers: SPEC-10/AC-1, SPEC-10/AC-2, SPEC-10/AC-3, SPEC-10/AC-4, SPEC-10/AC-5'];
+  assert.match(probs(SPEC_PLAN({ spec: two, steps: twoSteps })), /SPEC-10\/AC-6 is covered by no step/);
+  assert.deepEqual(checkPlanReport(SPEC_PLAN({ spec: two, steps: twoSteps, extra: 'Deferred: SPEC-10/AC-6 — later' }), load), []);
+});
+
+test('plan-verifier check: a row per spec AC; unit/integration ACs are Met only by a test', () => {
+  const brief = 'Plan:\nSpec: `server/specs/SPEC-07-pr-digest.md` · Branch `b`\n**S1 [server] api**';
+  const rows = (ac1 = '| AC-1 | spec | card | Test | Met | `a.test.ts:4`, `pnpm test a` → 1 passed |') => matrix([
+    '| S1 | plan | api | Inspection | Met | `a.ts:3` |', ac1,
+    '| AC-2 | spec | 2 s | Test | Not met | `b.it.test.ts:9` |', '| AC-3 | spec | bar | Demonstration | Needs runtime | open a PR |',
+    '| AC-4 | spec | degraded | Test | Partially met | `c.test.ts:1` |', '| AC-5 | spec | flag | Inspection | Met | `flags.ts:2` |',
+    '| AC-6 | spec | marker | Demonstration | Needs runtime | e2e flow |',
+  ]);
+  assert.deepEqual(checkVerifierReport(rows(), brief, load), []);
+  assert.match(checkVerifierReport(rows().replace(/\| AC-6 .*\n?/, ''), brief, load).join('\n'), /No matrix row for spec criteria: AC-6/);
+  assert.match(checkVerifierReport(rows('| AC-1 | spec | card | Inspection | Met | `card.tsx:3` |'), brief, load).join('\n'), /AC-1: the spec says \[Verify: unit\], so "Met" needs the Test method/);
+  assert.deepEqual(checkVerifierReport(rows(), 'Plan without a spec\n**S1 [server] api**', load), [], 'a technical plan has no AC rows');
+  assert.deepEqual(checkVerifierReport(rows().replace(/\| AC-6 .*\n?/, '| O1 | plan Deferred | AC-6 | Inspection | Met | `git diff` → no marker |\n'), `${brief}\nDeferred: AC-6 — next PR`, load), [], 'a deferred AC is an O row');
+});
+
