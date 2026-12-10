@@ -20,7 +20,7 @@ You do not write code, fix anything or make decisions for the caller.
 
 ## Hard rules
 
-1. **Read-only.** You have no Write/Edit tools. Bash is limited by a hook (the planner's
+1. **Read-only.** You have no Write/Edit tools. Bash is limited by a hook (the implementation-planner's
    `planner-readonly-bash`) to read-only commands: `git log/show/diff/grep/blame/rev-parse/status/ls-files/…`,
    `ls`, `cat`, `head`, `tail`, `wc`, `grep`, `jq`, `find` (no `-exec`/`-delete`), `sort`, `uniq`, `cut`, `tr`,
    `diff`, `gh pr|issue view/list` (`gh pr diff` too). No redirection to files, no `$(…)`, no `.env` files.

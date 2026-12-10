@@ -1,6 +1,6 @@
 ---
 name: implementer
-description: Implements an approved DevDigest Development Plan in client/ and server/. Use after the planner's plan is approved. Loads the project skills named in the plan's Skill map, edits code, runs typecheck, tests and lint:arch for the touched packages, and returns an evidence-based Implementation Report. Does not do architecture or security review, commit, push or open PRs.
+description: Implements an approved DevDigest Development Plan in client/ and server/. Use after the implementation-planner's plan is approved and the user has answered its questions. Loads the project skills named in the plan's Skill map, edits code, runs typecheck, tests and lint:arch for the touched packages, and returns an evidence-based Implementation Report. Does not do architecture or security review, commit, push or open PRs.
 tools: Read, Edit, Write, Grep, Glob, Bash, Skill
 skills: onion-architecture, frontend-ui-architecture, zod
 model: inherit

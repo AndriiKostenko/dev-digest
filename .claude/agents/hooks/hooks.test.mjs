@@ -18,6 +18,7 @@ import { takeSnapshot, restoreSnapshots, clearSnapshots, snapshotDir } from './l
 import { isDocPath, checkDocWriterFile } from './doc-writer-guard.mjs';
 import { classifySpan, extractClaims, addedLines, unresolved, pathResolves } from './doc-writer-stop-check.mjs';
 import { agentTranscriptPath, hookReport, afterHandback, isHandback } from './lib/hook-input.mjs';
+import { checkPlanReport, firstQuestion } from './planner-stop-check.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(HERE, '..', '..', '..');
@@ -146,7 +147,7 @@ test('stop-check: packages to typecheck, with alias ripple', () => {
   assert.deepEqual(packagesToCheck(['server/src/vendor/shared/contracts/x.ts', 'docs/a.md']), ['reviewer-core', 'server']);
   assert.deepEqual(packagesToCheck(['reviewer-core/src/run.ts']), ['reviewer-core', 'server']);
   assert.deepEqual(packagesToCheck(['client/messages/en/agents.json', 'client/src/x.tsx']), ['client']);
-  assert.deepEqual(packagesToCheck(['.claude/agents/planner.md', 'server/README.md']), []);
+  assert.deepEqual(packagesToCheck(['.claude/agents/implementation-planner.md', 'server/README.md']), []);
   assert.deepEqual(packagesToCheck(['mcp/src/server.ts', 'mcp/specs/M4-mcp.md']), ['mcp']);
 });
 
@@ -399,7 +400,7 @@ test('agent contract: no nesting, read-only tool sets, hook paths exist, preload
   const READ_ONLY = {
     'architecture-reviewer': ['Read', 'Grep', 'Glob', 'Bash'],
     'plan-verifier': ['Read', 'Grep', 'Glob', 'Bash'],
-    planner: ['Read', 'Grep', 'Glob', 'Bash', 'Skill'],
+    'implementation-planner': ['Read', 'Grep', 'Glob', 'Bash', 'Skill'],
     researcher: ['Read', 'Grep', 'Glob', 'Bash', 'WebSearch', 'WebFetch'],
   };
   const EXPECTED_SKILLS = {
@@ -407,7 +408,7 @@ test('agent contract: no nesting, read-only tool sets, hook paths exist, preload
     'plan-verifier': [],
     'test-writer': [],
     'doc-writer': ['mermaid-diagram'],
-    planner: ['onion-architecture', 'frontend-ui-architecture', 'zod', 'postgresql-table-design'],
+    'implementation-planner': ['onion-architecture', 'frontend-ui-architecture', 'zod', 'postgresql-table-design'],
     implementer: ['onion-architecture', 'frontend-ui-architecture', 'zod'],
   };
   for (const file of agents) {
@@ -426,7 +427,7 @@ test('agent contract: no nesting, read-only tool sets, hook paths exist, preload
       assert.ok(fm.hookPaths.length > 0, `${file}: read-only agent with Bash needs a Bash PreToolUse hook`);
     }
   }
-  for (const name of ['architecture-reviewer', 'plan-verifier', 'test-writer', 'doc-writer']) assert.ok(agents.includes(`${name}.md`), `${name}.md present`);
+  for (const name of ['implementation-planner', 'architecture-reviewer', 'plan-verifier', 'test-writer', 'doc-writer']) assert.ok(agents.includes(`${name}.md`), `${name}.md present`);
 });
 
 // ── S6: test-writer guard ───────────────────────────────────────────────────
@@ -729,7 +730,7 @@ test('test-writer over stdin: hand-back restores a forgotten mutant and blocks o
 });
 
 test('agent contract: every agent with a finish check also runs it at hand-back', () => {
-  for (const name of ['implementer', 'test-writer', 'architecture-reviewer', 'plan-verifier', 'doc-writer']) {
+  for (const name of ['implementer', 'test-writer', 'architecture-reviewer', 'plan-verifier', 'doc-writer', 'implementation-planner']) {
     const md = readFileSync(join(HERE, '..', `${name}.md`), 'utf8');
     const fm = md.slice(3, md.indexOf('\n---', 3));
     const stopCmd = fm.split('\n  Stop:')[1]?.match(/command: (.+)/)?.[1];
@@ -738,6 +739,41 @@ test('agent contract: every agent with a finish check also runs it at hand-back'
     assert.match(pre, /matcher: SubagentHandback\n\s+hooks:\n\s+- type: command\n\s+command: (.+)/, `${name}: SubagentHandback hook`);
     assert.equal(pre.match(/matcher: SubagentHandback\n\s+hooks:\n\s+- type: command\n\s+command: (.+)/)[1], stopCmd, `${name}: same command at hand-back and stop`);
   }
+});
+
+// ── implementation-planner: plan check ──────────────────────────────────────
+const PLAN = (questions, { reqs = true } = {}) =>
+  ['## Development Plan — x', reqs ? '### Requirements check\nNo issues found' : '', '### Steps\n**S1 [server] a**',
+    '### Questions for the user', ...questions, '### Notes for reviewers\n- none'].join('\n');
+const Q_MODE = '1. Execution mode? — one package. Options: a) Single agent (Recommended) b) Multi-agent: implementer → plan-verifier';
+
+test('planner check: a plan with Requirements check and the execution mode as Q1 passes', () => {
+  assert.deepEqual(checkPlanReport(PLAN([Q_MODE, '2. Empty state? Options: a) hide (Recommended) b) show'])), []);
+  assert.deepEqual(checkPlanReport(PLAN(['**Q1** Execution mode? Options: a) Multi-agent (Recommended) b) single-agent'])), []);
+  assert.match(firstQuestion('intro\n1. first\n   more\n2. second'), /first\n   more$/);
+});
+
+test('planner check: missing sections, wrong Q1, one-sided options or no recommendation are blocked', () => {
+  assert.match(checkPlanReport(PLAN([Q_MODE], { reqs: false })).join('\n'), /Requirements check/);
+  assert.match(checkPlanReport('## Development Plan — x\n### Requirements check\nNo issues found').join('\n'), /Questions for the user/);
+  assert.match(checkPlanReport(PLAN(['1. Empty state? Options: a) hide (Recommended) b) show', Q_MODE.replace('1.', '2.')])).join('\n'), /Q1 must be the execution mode/);
+  assert.match(checkPlanReport(PLAN(['1. Execution mode? Options: a) Single agent (Recommended)'])).join('\n'), /both options/);
+  assert.match(checkPlanReport(PLAN(['1. Execution mode? Options: a) Single agent b) Multi-agent'])).join('\n'), /\(Recommended\)/);
+});
+
+test('planner check over stdin: bad hand-back blocked, Clarification needed passes, stop after delivery is a no-op', () => {
+  const sess = fakeSession([line({ type: 'user', message: { role: 'user', content: 'plan X' } })]);
+  const run = (input) => spawnSync('node', [join(HERE, 'planner-stop-check.mjs')], { input: JSON.stringify(input), encoding: 'utf8' });
+  const pre = (message) => ({ hook_event_name: 'PreToolUse', tool_name: 'SubagentHandback', tool_input: { message }, ...sess });
+  const blocked = run(pre(PLAN([])));
+  assert.equal(blocked.status, 2);
+  assert.match(blocked.stderr, /Plan check 1\/3 failed/);
+  assert.equal(run(pre(PLAN([Q_MODE]))).status, 0);
+  assert.equal(run(pre('## Clarification needed\nNo spec.\n1. Which page?')).status, 0);
+  const atp = join(dirname(sess.transcript_path), 'sess', 'subagents', `agent-${sess.agent_id}.jsonl`);
+  writeFileSync(atp, [line({ type: 'user', message: { role: 'user', content: 'plan X' } }), T_HANDBACK(PLAN([]))].join('\n'));
+  assert.equal(run({ hook_event_name: 'SubagentStop', agent_id: sess.agent_id, agent_transcript_path: atp, stop_hook_active: false }).status, 0);
+  assert.equal(run({}).status, 0, 'fails open without a report');
 });
 
 // ── pr-self-review security findings (2026-11-30) ──────────────────────────
