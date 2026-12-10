@@ -158,6 +158,54 @@ Server tests split by filename: `*.it.test.ts` are DB-backed (testcontainers
 Postgres); everything else is hermetic. The browser e2e flows live in
 [`e2e/`](e2e/README.md) and run deterministically (no LLM).
 
+## Feature workflow with Claude Code agents
+
+Features go through spec-driven development with the project subagents in
+[`.claude/agents/`](.claude/agents/README.md). You run the first two steps by hand.
+After that, one command runs the rest.
+
+```mermaid
+flowchart LR
+    REQ["Request<br/>+ designs"] --> SC["spec-creator<br/>(what & why)"]
+    SC -->|"questions, then<br/>you approve the spec"| IP["implementation-planner<br/>(how & in what order)"]
+    IP -->|"you answer<br/>its questions"| RP["/run-plan &lt;plan file&gt;"]
+    RP --> PR["/pr-self-review full<br/>→ PR"]
+```
+
+1. **Spec**: `spec-creator` writes a draft `SPEC-NN-<slug>.md` with EARS acceptance
+   criteria to `<module>/specs/`, or to `docs/specs/` when the feature spans modules.
+   Every open gap is marked `[NEEDS CLARIFICATION]`. You settle the gaps and approve the spec.
+2. **Plan**: `implementation-planner` turns the approved spec into a Development Plan.
+   Each step names the ACs it covers and the code anchors it changes. The plan also
+   groups the steps into execution batches and recommends a single-agent or multi-agent
+   run. You answer its questions.
+3. **`/run-plan [plan file]`** runs the plan:
+   - **preflight**: a deterministic check of the plan;
+   - **implementer** runs, one per batch. Each step is checked with one
+     `verify.mjs` call;
+   - **review loop**, at most 3 rounds by default. `architecture-reviewer`,
+     `correctness-reviewer` and a `plan-verifier` gap pass run in parallel. A fresh
+     implementer fixes their findings. Disputed, out-of-scope or stuck findings
+     go to you;
+   - **docs** by `doc-writer`;
+   - **final `plan-verifier`**: one verdict per AC and plan step;
+   - **`/pr-self-review full`**, the PR gate.
+
+   Flags: `--mode single|multi`, `--rounds N`, `--tests`, `--no-docs`,
+   `--resume <run id>`. `--tests` adds `test-writer`. It is off by default, so the
+   implementer writes the tests the plan puts into its steps. Run state is kept in
+   `<git dir>/run-plan/<run id>/`, so you can resume a stopped run.
+4. **PR**: `gh pr create` is blocked by a hook until `/pr-self-review full` passes
+   for the current tree.
+
+**Cost.** `architecture-reviewer`, `plan-verifier`, `doc-writer` and `researcher` run on
+Sonnet. `spec-creator`, `implementation-planner` and `correctness-reviewer` run on Opus.
+Agents and the PR gate share one pass cache keyed by the git tree hash, so a check that
+passed on identical inputs does not run again.
+
+Details: [`.claude/agents/README.md`](.claude/agents/README.md) and
+[`.claude/skills/run-plan/SKILL.md`](.claude/skills/run-plan/SKILL.md).
+
 ## Troubleshooting
 
 - **`relation ... does not exist` / API errors on first run** — migrations weren't
