@@ -66,11 +66,27 @@ export function checkSpecCreatorFile(toolName, toolInput, projectDir, readCurren
     }
     return null;
   }
-  const newTexts = toolName === 'MultiEdit' ? (ti.edits ?? []).map((e) => e?.new_string) : [ti.new_string];
-  if (newTexts.some(setsOtherStatus)) {
-    return `${rel}: only "Status: draft" is allowed; approved and implemented are set by the user`;
+  // Judge the file the edit would produce, not the fragment: `: draft` → `: approved` has no Status line in new_string.
+  const edits = toolName === 'MultiEdit' ? ti.edits ?? [] : [ti];
+  const result = applyEdits(current ?? '', edits);
+  if (newStringsSetStatus(edits) || specStatus(result) !== 'draft' || setsOtherStatus(result)) {
+    return `${rel}: the file must keep exactly "Status: draft"; approved and implemented are set by the user`;
   }
   return null;
+}
+
+const newStringsSetStatus = (edits) => edits.some((e) => setsOtherStatus(e?.new_string));
+
+/** Apply Edit/MultiEdit replacements in order, like the tools do (first match, or all with replace_all). */
+export function applyEdits(text, edits) {
+  let out = String(text);
+  for (const e of edits) {
+    const from = String(e?.old_string ?? '');
+    const to = String(e?.new_string ?? '');
+    if (!from || !out.includes(from)) continue; // the tool itself fails on a missing old_string
+    out = e?.replace_all ? out.split(from).join(to) : out.replace(from, () => to);
+  }
+  return out;
 }
 
 function defaultRead(abs) {

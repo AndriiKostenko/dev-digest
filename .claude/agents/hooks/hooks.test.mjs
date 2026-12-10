@@ -19,7 +19,7 @@ import { isDocPath, checkDocWriterFile } from './doc-writer-guard.mjs';
 import { classifySpan, extractClaims, addedLines, unresolved, pathResolves } from './doc-writer-stop-check.mjs';
 import { agentTranscriptPath, hookReport, afterHandback, isHandback } from './lib/hook-input.mjs';
 import { checkPlanReport, firstQuestion } from './planner-stop-check.mjs';
-import { isSpecPath, specStatus, checkSpecCreatorFile } from './spec-creator-guard.mjs';
+import { isSpecPath, specStatus, checkSpecCreatorFile, applyEdits } from './spec-creator-guard.mjs';
 import { sections, parseCriteria, earsProblem, vagueWords, checkSpec, checkReport, writtenSpecs, SECTIONS } from './spec-creator-stop-check.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -1015,6 +1015,19 @@ test('spec-creator guard: only Status: draft, and never on approved or implement
   assert.notEqual(checkSpecCreatorFile('MultiEdit', { ...f, edits: [{ new_string: 'a' }, { new_string: 'Status: approved' }] }, P, () => 'Status: draft'), null);
   assert.equal(checkSpecCreatorFile('MultiEdit', { ...f, edits: [{ new_string: 'a' }] }, P, () => 'Status: draft'), null);
   assert.equal(specStatus('x\nStatus:  Draft \n'), 'draft');
+  // pr-self-review F-68f30a8d: a partial-line edit must not flip the status
+  const cur = () => '# Spec: x\nStatus: draft\n';
+  for (const ti of [
+    { old_string: ': draft', new_string: ': approved' },
+    { old_string: 'draft', new_string: 'implemented' },
+    { old_string: 'Status: draft\n', new_string: '' },
+    { old_string: 'dra', new_string: 'Dra' },
+    { old_string: 'draft', new_string: 'approved', replace_all: true },
+  ]) assert.notEqual(checkSpecCreatorFile('Edit', { ...f, ...ti }, P, cur), null, JSON.stringify(ti));
+  assert.notEqual(checkSpecCreatorFile('MultiEdit', { ...f, edits: [{ old_string: '# Spec: x', new_string: '# Spec: y' }, { old_string: 'draft', new_string: 'approved' }] }, P, cur), null);
+  assert.equal(checkSpecCreatorFile('Edit', { ...f, old_string: '# Spec: x', new_string: '# Spec: draft badge' }, P, cur), null, 'a title containing "draft" is fine');
+  assert.equal(applyEdits('a b a', [{ old_string: 'a', new_string: 'c' }]), 'c b a');
+  assert.equal(applyEdits('a b a', [{ old_string: 'a', new_string: '$&$&', replace_all: true }]), '$&$& b $&$&', 'replacement text is literal');
   // reads: whole repo, including design images, but never .env
   assert.equal(checkSpecCreatorFile('Read', { file_path: `${P}/client/specs/designs/SPEC-07/empty.png` }, P), null);
   assert.equal(checkSpecCreatorFile('Read', { file_path: `${P}/server/src/app.ts` }, P), null);
