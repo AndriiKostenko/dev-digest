@@ -126,10 +126,11 @@ Always recommend one of the two modes and ask it as Q1:
   2. in parallel, all read-only: `architecture-reviewer` · `correctness-reviewer` · `plan-verifier` with
      `Mode: gap` (cheap completeness pass);
   3. one fix round: a fresh `implementer` run with the findings (skipped when all three are clean);
-  4. in parallel: `test-writer` · `doc-writer` (tests come after the architecture fixes, so moved code does not
-     break new tests);
-  5. a fix round for the test-writer's `it.fails` bugs, if any;
+  4. `doc-writer`; `test-writer` only when the user asks for it (`/run-plan --tests`): it is off by default to
+     save tokens, so the implementer writes the plan's tests;
+  5. with test-writer, a fix round for its `it.fails` bugs, if any;
   6. `plan-verifier` (final, read-only) → `/pr-self-review full`.
+  The user runs this chain with `/run-plan <plan file>` after answering your questions.
   It costs more tokens and time but gets independent review. Name the agents worth skipping for this task and say
   why (e.g. no `doc-writer` when no behaviour is documented, no `architecture-reviewer` for a reviewer-core-only
   change). `plan-verifier` (final) is never skipped when the plan has a spec.
@@ -151,6 +152,9 @@ A long implementer run is the most expensive part of the chain: every turn re-re
   → page) → tests → e2e. Each step must be small enough to verify on its own.
 - Tests follow TESTING.md: behaviour at the seams, one happy path plus the edge that matters. `*.it.test.ts`
   for DB-backed workflows only.
+- Every test in the Test plan is in some step's Files (usually the step whose code it covers): the implementer
+  writes it. Every AC with `[Verify: unit]` or `[Verify: integration]` needs such a test, or plan-verifier can only
+  call it `Partially met`. test-writer is optional and adds tests on top; never leave an AC's test to it.
 
 ## Output — Development Plan
 

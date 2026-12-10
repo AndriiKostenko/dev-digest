@@ -22,6 +22,8 @@ Zod 3.25 (mcp/: Zod 4, required by MCP SDK v2) · Vitest 2.1 · Postgres 16 + pg
 - Agents check a package with one call: `node .claude/agents/scripts/verify.mjs <pkg> [--related <files> | --full] [--it]`
   (compact output, passes cached by tree hash; see [.claude/agents/README.md](.claude/agents/README.md))
 - Test strategy and CI matrix: [TESTING.md](TESTING.md)
+- Feature: spec-creator → you approve the spec → implementation-planner → you answer its questions →
+  `/run-plan [plan file]` (batches → review loop with fixes → docs → final verification → PR gate)
 - Before opening a PR: `/pr-self-review full` (hook-enforced: `gh pr create`/`merge` need a fresh PASS). Dry run: `/pr-self-review --plan`
 
 ## Conventions

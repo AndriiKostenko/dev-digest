@@ -1470,3 +1470,20 @@ test('planner check: modifying steps need anchors; plans over 3 steps need execu
   const plan = PLAN([Q_MODE]).replace('**S1 [server] a**', four);
   assert.match(checkPlanReport(plan).join('\n'), /Execution batches/, 'wired into the plan check');
 });
+
+// ── /run-plan preflight (reuses the planner check) ──────────────────────────
+test('run-plan preflight: passes an executable plan, reports batches and the recommended mode, fails anything else', async () => {
+  const { preflight, recommendedMode, batches } = await import('../../skills/run-plan/scripts/preflight.mjs');
+  const four = [step(1, 'server'), step(2, 'server'), step(3, 'client'), step(4, 'client')].join('\n');
+  const plan = PLAN([Q_MODE]).replace('**S1 [server] a**', four) + '\n' + BATCHES(['| B1 | S1, S2 | server | — | B2 |', '| B2 | S3, S4 | client | — | B1 |']);
+  const r = preflight(plan, () => null);
+  assert.equal(r.ok, true, r.lines.join('\n'));
+  assert.match(r.lines.join('\n'), /Steps: 4[\s\S]*B1\[S1, S2 · server · ‖ B2\][\s\S]*recommended by the plan: single[\s\S]*PREFLIGHT: PASS/);
+  assert.deepEqual(batches(plan).map((b) => b.batch), ['B1', 'B2']);
+  assert.equal(recommendedMode(PLAN(['1. Execution mode? — x. Options: a) Multi-agent: all (Recommended) b) Single agent'])), 'multi');
+  const bad = preflight(PLAN([Q_MODE]).replace('**S1 [server] a**', four), () => null);
+  assert.equal(bad.ok, false);
+  assert.match(bad.lines.join('\n'), /Execution batches[\s\S]*PREFLIGHT: FAIL/);
+  assert.match(preflight('some notes', () => null).lines.join('\n'), /Not a Development Plan/);
+  assert.match(preflight(SPEC_PLAN({ spec: '`server/specs/SPEC-08-draft.md`' }), load).lines.join('\n'), /not approved[\s\S]*PREFLIGHT: FAIL/);
+});

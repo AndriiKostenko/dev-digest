@@ -13,9 +13,9 @@ files. Read those before changing behaviour.
 | [implementation-planner](implementation-planner.md) | Answers **how and in what order**: turns an approved spec (no `[NEEDS CLARIFICATION]` left) into a Development Plan whose every step names the AC IDs it covers; does not clarify requirements and returns `Spec needed` without an approved spec | `opus` | Read, Grep, Glob, Bash, Skill | onion-architecture, frontend-ui-architecture, zod, postgresql-table-design | [planner-readonly-bash](hooks/planner-readonly-bash.mjs), [planner-stop-check](hooks/planner-stop-check.mjs) |
 | [implementer](implementer.md) | Executes an approved plan in `client/` and `server/`, one execution batch per run (or a fix round from findings), checks each step with one `verify.mjs` call, reports with evidence | `inherit` | Read, Edit, Write, Grep, Glob, Bash, Skill | — (loads per Skill map; the finish check enforces it) | [implementer-guard](hooks/implementer-guard.mjs), [implementer-stop-check](hooks/implementer-stop-check.mjs) |
 | [test-writer](test-writer.md) | Writes client, server and reviewer-core tests with the project testing skills; proves each test can fail; reports suspected bugs | `inherit` | Read, Edit, Write, Grep, Glob, Bash, Skill | — (loads per test file) | [test-writer-guard](hooks/test-writer-guard.mjs), [implementer-stop-check](hooks/implementer-stop-check.mjs) `--agent test-writer` |
-| [architecture-reviewer](architecture-reviewer.md) | Checks changed files against the onion rings and client structure rules: `lint:arch` first, then what rules can't express | `opus` | Read, Grep, Glob, Bash | onion-architecture, frontend-ui-architecture | [reviewer-readonly-bash](hooks/reviewer-readonly-bash.mjs) `--profile arch`, [reviewer-stop-check](hooks/reviewer-stop-check.mjs) |
+| [architecture-reviewer](architecture-reviewer.md) | Checks changed files against the onion rings and client structure rules: `lint:arch` first, then what rules can't express | `sonnet` | Read, Grep, Glob, Bash | onion-architecture, frontend-ui-architecture | [reviewer-readonly-bash](hooks/reviewer-readonly-bash.mjs) `--profile arch`, [reviewer-stop-check](hooks/reviewer-stop-check.mjs) |
 | [correctness-reviewer](correctness-reviewer.md) | Hunts bugs in the changed lines: edge cases of the ACs, null handling, async and races, error paths, contract mismatches, query and React state bugs; every finding has `path:line` and a failure scenario | `opus` | Read, Grep, Glob, Bash | — | [reviewer-readonly-bash](hooks/reviewer-readonly-bash.mjs) `--profile verify`, [reviewer-stop-check](hooks/reviewer-stop-check.mjs) |
-| [plan-verifier](plan-verifier.md) | Final read-only step: checks finished code against every spec AC (by its `[Verify]` kind), plan step, test-plan bullet and out-of-scope item. `Mode: gap`: a cheap inspection-only pass right after the implementer that lists what is missing | `opus` (gap mode: pass `sonnet`) | Read, Grep, Glob, Bash | — | [reviewer-readonly-bash](hooks/reviewer-readonly-bash.mjs) `--profile verify`, [reviewer-stop-check](hooks/reviewer-stop-check.mjs) |
+| [plan-verifier](plan-verifier.md) | Final read-only step: checks finished code against every spec AC (by its `[Verify]` kind), plan step, test-plan bullet and out-of-scope item. `Mode: gap`: a cheap inspection-only pass right after the implementer that lists what is missing | `sonnet` | Read, Grep, Glob, Bash | — | [reviewer-readonly-bash](hooks/reviewer-readonly-bash.mjs) `--profile verify`, [reviewer-stop-check](hooks/reviewer-stop-check.mjs) |
 | [doc-writer](doc-writer.md) | Documents implemented behaviour in the right docs location, with Mermaid diagrams and grounded code references | `sonnet` | Read, Write, Edit, Grep, Glob, Bash | mermaid-diagram | [doc-writer-guard](hooks/doc-writer-guard.mjs), [planner-readonly-bash](hooks/planner-readonly-bash.mjs), [doc-writer-stop-check](hooks/doc-writer-stop-check.mjs) |
 
 No agent has the `Agent` tool, so none can start other agents. The main session chains them.
@@ -26,7 +26,11 @@ correctness-reviewer's job.
 ## Flow
 
 spec-creator answers **what and why**, implementation-planner **how and in what order**, plan-verifier closes the
-chain by checking every AC.
+chain by checking every AC. spec-creator and implementation-planner are run by hand; after the user approves the
+spec and answers the plan's questions, [`/run-plan <plan file>`](../skills/run-plan/SKILL.md) runs the rest: a
+deterministic plan preflight, implementer batches, the review loop with fix rounds until it is clean or hits its
+round limit, docs, the final verification and the PR gate. It escalates disputed, out-of-scope and stuck findings
+to the user and keeps resumable state in `<git dir>/run-plan/<run id>/`.
 
 ```
 request (+ designs, devdigest-mcp state) ─► spec-creator ⇄ user (blocking questions, C1–C6)
@@ -42,15 +46,16 @@ approved spec (AC-1…n) ─► implementation-planner ─► Development Plan (
   multi  ─► implementer × batch (B1 ─► B2 ‖ B3 …)
          ─► ‖ architecture-reviewer ‖ correctness-reviewer ‖ plan-verifier Mode: gap      (read-only, in parallel)
          ─► implementer fix round (fresh run, findings only; skipped when all clean)
-         ─► ‖ test-writer ‖ doc-writer                                                      (disjoint files)
-         ─► implementer fix round for it.fails bugs (if any)
+         ─► doc-writer  (‖ test-writer only with /run-plan --tests; off by default to save tokens:
+                         the implementer writes the tests the plan's steps name)
+         ─► with test-writer: implementer fix round for it.fails bugs (if any)
          ─► plan-verifier (final) ─► /pr-self-review full ─► PR
 ```
 
 **Why this order.** Reviews run before tests, so an architecture fix (code moved between rings) does not break
-tests written a step earlier. The gap pass finds a missing AC before test-writer and doc-writer build on the code.
-The three read-only passes and the test-writer/doc-writer pair touch nothing the other side reads or writes, so
-each group runs as one message with several Agent calls.
+tests written a step earlier. The gap pass finds a missing AC before docs (and tests) build on the code.
+The three read-only passes touch nothing another one writes, and neither do test-writer and doc-writer, so each
+group runs as one message with several Agent calls.
 
 **Execution batches.** A plan of more than 3 steps lists batches; each batch is one implementer run with
 `Batch: B<n>` in the brief (plus the full plan). Measured on this repo's transcripts, a run's cost is turns ×
@@ -60,10 +65,12 @@ Batches with no dependency run in parallel only when they touch disjoint package
 **Fix rounds.** Start a fresh implementer with the plan, `Fix round` and the findings; do not continue the
 original run with SendMessage: its context is already at its largest, and every fix turn would re-read it.
 
-**Models.** The frontmatter models stay as listed. Two cheaper choices the main session can make per call with the
-Agent tool's `model`: `sonnet` for `plan-verifier` in gap mode (always), and `sonnet` for an implementer batch
-when the plan's steps and anchors are precise. The second is a trade-off to measure on one feature (cost and fix
-rounds needed) before making it the default.
+**Models.** opus only where judgement decides the result: spec-creator, implementation-planner (both run by hand)
+and correctness-reviewer (finding bugs). architecture-reviewer, plan-verifier and doc-writer run on sonnet: their
+work is driven by deterministic checks (`lint:arch`, `verify.mjs`) and rule lists, and their hand-back hooks reject
+reports without `path:line` evidence, so a weaker model fails loudly rather than silently. The implementer
+inherits the session's model; trying `sonnet` for a batch with precise steps and anchors is a trade-off to measure
+on one feature (cost and fix rounds needed) before making it the default.
 
 The implementation-planner cannot ask the user itself. The main session puts the plan's "Questions for the user"
 (Q1 is always single-agent vs multi-agent) to the user with AskUserQuestion. Its questions are about how only

@@ -89,6 +89,7 @@
     },
     "mermaid-diagram": { "review": false },
     "engineering-insights": { "review": false },
-    "pr-self-review": { "review": false }
+    "pr-self-review": { "review": false },
+    "run-plan": { "review": false }
   }
 }

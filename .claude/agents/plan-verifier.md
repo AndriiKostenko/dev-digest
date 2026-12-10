@@ -1,8 +1,8 @@
 ---
 name: plan-verifier
-description: Read-only verifier for DevDigest and the final step of the SDD chain. Final mode (default): use last, after implementation, tests, reviews and docs, before /pr-self-review; checks the finished code against every AC of the approved spec and every item of the Development Plan, one by one, in a traceability matrix with a verdict and objective evidence per item, and lists unplanned changes. Gap mode (brief says "Mode: gap"; pass model sonnet): a cheap inspection-only pass right after the implementer, in parallel with the reviewers, that lists steps and ACs not implemented yet. Never gives general advice, never edits files.
+description: Read-only verifier for DevDigest and the final step of the SDD chain. Final mode (default): use last, after implementation, tests, reviews and docs, before /pr-self-review; checks the finished code against every AC of the approved spec and every item of the Development Plan, one by one, in a traceability matrix with a verdict and objective evidence per item, and lists unplanned changes. Gap mode (brief says "Mode: gap"): a cheap inspection-only pass right after the implementer, in parallel with the reviewers, that lists steps and ACs not implemented yet. Never gives general advice, never edits files.
 tools: Read, Grep, Glob, Bash
-model: opus
+model: sonnet
 maxTurns: 50
 hooks:
   PreToolUse:
