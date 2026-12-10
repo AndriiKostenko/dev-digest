@@ -10,7 +10,10 @@ import { checkCommand, shellExpansion, uniqOperands } from './planner-readonly-b
 import { checkBash, checkFile, check, checkGrep, toRepoPath, WRITE_OPS } from './implementer-guard.mjs';
 import { parsePorcelain, packagesToCheck, preloadedSkills, loadedSkills, missingSkills } from './implementer-stop-check.mjs';
 import { checkReviewerCommand, profileFromArgv } from './reviewer-readonly-bash.mjs';
-import { checkArchReport, checkVerifierReport, stepIds, tableRows, section, cells } from './reviewer-stop-check.mjs';
+import { checkArchReport, checkVerifierReport, checkCorrectnessReport, isGapBrief, stepIds, tableRows, section, cells } from './reviewer-stop-check.mjs';
+import { touchedPaths, scopePaths } from './implementer-stop-check.mjs';
+import { parseArgs as verifyArgs, toPackagePath, testCommand, testCheck, vitestSummary, testFailureExcerpt, typecheckExcerpt } from '../scripts/verify.mjs';
+import { treeKey, openCache, getPass, putPass, cacheKey, TTL_MS } from '../../skills/pr-self-review/scripts/lib/check-cache.mjs';
 import { toolUses, firstUserText, finalReport } from './lib/transcript.mjs';
 import { checkTestWriterBash, checkTestWriterFile } from './test-writer-guard.mjs';
 import { PROFILES, testFilesByPackage, agentFromArgv } from './implementer-stop-check.mjs';
@@ -18,7 +21,7 @@ import { takeSnapshot, restoreSnapshots, clearSnapshots, snapshotDir } from './l
 import { isDocPath, checkDocWriterFile } from './doc-writer-guard.mjs';
 import { classifySpan, extractClaims, addedLines, unresolved, pathResolves } from './doc-writer-stop-check.mjs';
 import { agentTranscriptPath, hookReport, afterHandback, isHandback } from './lib/hook-input.mjs';
-import { checkPlanReport, firstQuestion, planSteps } from './planner-stop-check.mjs';
+import { checkPlanReport, firstQuestion, planSteps, checkAnchors, checkBatches } from './planner-stop-check.mjs';
 import { isSpecPath, specStatus, checkSpecCreatorFile, applyEdits } from './spec-creator-guard.mjs';
 import { sections, parseCriteria, earsProblem, vagueWords, checkSpec, checkReport, writtenSpecs, SECTIONS, splitVerify, repoContext, clarificationMarkers } from './spec-creator-stop-check.mjs';
 import { planSpecs, specCriteria } from './lib/spec.mjs';
@@ -155,7 +158,8 @@ test('stop-check: packages to typecheck, with alias ripple', () => {
 });
 
 test('stop-check: preloaded skills come from the real implementer.md', () => {
-  assert.deepEqual(preloadedSkills(readFileSync(join(HERE, '..', 'implementer.md'), 'utf8')), ['onion-architecture', 'frontend-ui-architecture', 'zod']);
+  assert.deepEqual(preloadedSkills(readFileSync(join(HERE, '..', 'implementer.md'), 'utf8')), [], 'skills load on demand per Skill map');
+  assert.deepEqual(preloadedSkills(readFileSync(join(HERE, '..', 'architecture-reviewer.md'), 'utf8')), ['onion-architecture', 'frontend-ui-architecture']);
   assert.deepEqual(preloadedSkills('---\nname: x\nskills:\n  - a\n  - b\n---\nbody'), ['a', 'b']);
 });
 
@@ -403,6 +407,7 @@ test('agent contract: no nesting, read-only tool sets, hook paths exist, preload
   const READ_ONLY = {
     'architecture-reviewer': ['Read', 'Grep', 'Glob', 'Bash'],
     'plan-verifier': ['Read', 'Grep', 'Glob', 'Bash'],
+    'correctness-reviewer': ['Read', 'Grep', 'Glob', 'Bash'],
     'implementation-planner': ['Read', 'Grep', 'Glob', 'Bash', 'Skill'],
     researcher: ['Read', 'Grep', 'Glob', 'Bash', 'WebSearch', 'WebFetch'],
   };
@@ -413,7 +418,8 @@ test('agent contract: no nesting, read-only tool sets, hook paths exist, preload
     'doc-writer': ['mermaid-diagram'],
     'implementation-planner': ['onion-architecture', 'frontend-ui-architecture', 'zod', 'postgresql-table-design'],
     'spec-creator': ['security'],
-    implementer: ['onion-architecture', 'frontend-ui-architecture', 'zod'],
+    implementer: [],
+    'correctness-reviewer': [],
   };
   for (const file of agents) {
     const fm = frontmatter(readFileSync(join(AGENTS_DIR, file), 'utf8'));
@@ -431,7 +437,7 @@ test('agent contract: no nesting, read-only tool sets, hook paths exist, preload
       assert.ok(fm.hookPaths.length > 0, `${file}: read-only agent with Bash needs a Bash PreToolUse hook`);
     }
   }
-  for (const name of ['implementation-planner', 'architecture-reviewer', 'plan-verifier', 'test-writer', 'doc-writer', 'spec-creator']) assert.ok(agents.includes(`${name}.md`), `${name}.md present`);
+  for (const name of ['implementation-planner', 'architecture-reviewer', 'correctness-reviewer', 'plan-verifier', 'test-writer', 'doc-writer', 'spec-creator']) assert.ok(agents.includes(`${name}.md`), `${name}.md present`);
 });
 
 // ── S6: test-writer guard ───────────────────────────────────────────────────
@@ -734,7 +740,7 @@ test('test-writer over stdin: hand-back restores a forgotten mutant and blocks o
 });
 
 test('agent contract: every agent with a finish check also runs it at hand-back', () => {
-  for (const name of ['implementer', 'test-writer', 'architecture-reviewer', 'plan-verifier', 'doc-writer', 'implementation-planner', 'spec-creator']) {
+  for (const name of ['implementer', 'test-writer', 'architecture-reviewer', 'correctness-reviewer', 'plan-verifier', 'doc-writer', 'implementation-planner', 'spec-creator']) {
     const md = readFileSync(join(HERE, '..', `${name}.md`), 'utf8');
     const fm = md.slice(3, md.indexOf('\n---', 3));
     const stopCmd = fm.split('\n  Stop:')[1]?.match(/command: (.+)/)?.[1];
@@ -1305,3 +1311,162 @@ test('plan-verifier check: a row per spec AC; unit/integration ACs are Met only 
   assert.deepEqual(checkVerifierReport(rows().replace(/\| AC-6 .*\n?/, '| O1 | plan Deferred | AC-6 | Inspection | Met | `git diff` → no marker |\n'), `${brief}\nDeferred: AC-6 — next PR`, load), [], 'a deferred AC is an O row');
 });
 
+// ── verify.mjs: one check command per step ──────────────────────────────────
+test('verify: arguments, package paths and the vitest command per mode', () => {
+  const o = verifyArgs(['server', '--related', 'server/src/a.ts', 'src/b.ts', '--no-lint']);
+  assert.deepEqual([o.pkg, o.mode, o.files, o.lint, o.typecheck], ['server', 'related', ['server/src/a.ts', 'src/b.ts'], false, true]);
+  assert.deepEqual(verifyArgs(['client', '--files', 'a.test.tsx', '--repeat', '3']).repeat, 3);
+  for (const bad of [['nope'], ['server', '--full', '--related', 'a.ts'], ['server', '--related'], ['client', '--it', '--full'], ['e2e', '--full'], ['server', '--repeat', '9'], ['server', '--outputFile', 'x'], ['server', 'stray']]) {
+    assert.ok(verifyArgs(bad).error, `rejects ${bad.join(' ')}`);
+  }
+  assert.equal(toPackagePath('server', 'server/src/a.ts'), 'src/a.ts');
+  assert.equal(toPackagePath('reviewer-core', '../reviewer-core/src/a.ts'), 'src/a.ts');
+  assert.equal(toPackagePath('client', './src/b.tsx'), 'src/b.tsx');
+  const [cmd, args] = testCommand(verifyArgs(['server', '--related', 'server/src/a.ts']));
+  assert.equal(cmd, 'pnpm');
+  assert.deepEqual(args.slice(0, 5), ['exec', 'vitest', 'related', '--run', 'src/a.ts']);
+  assert.ok(args.includes('--passWithNoTests') && args.includes('**/*.it.test.ts') && args.includes('--maxWorkers=2') && args.includes('--minWorkers=1'));
+  assert.ok(!testCommand(verifyArgs(['server', '--full', '--it']))[1].includes('**/*.it.test.ts'), '--it keeps integration tests');
+  assert.equal(testCommand(verifyArgs(['mcp', '--full']))[0], 'npx');
+  assert.equal(testCheck(verifyArgs(['server', '--full'])), 'test:unit');
+  assert.equal(testCheck(verifyArgs(['server', '--full', '--it'])), 'test:full');
+  assert.equal(testCheck(verifyArgs(['client', '--full'])), 'test:full');
+});
+
+test('verify: summaries keep the counts and only the failing part of the output', () => {
+  const ok = '\u001b[32m Test Files \u001b[0m 3 passed (3)\n      Tests  20 passed | 2 skipped (22)\n';
+  assert.deepEqual(vitestSummary(ok), { files: '3 passed (3)', tests: '20 passed | 2 skipped (22)', failed: 0, skipped: 2, noTests: false });
+  const bad = ['noise', ...Array(60).fill('pass line'), '⎯⎯ Failed Tests 1 ⎯⎯', ' FAIL  test/a.test.ts > boom', 'AssertionError: expected 2 to be 3', ' Test Files  1 failed (1)', '      Tests  1 failed (1)'].join('\n');
+  assert.equal(vitestSummary(bad).failed, 2);
+  assert.match(testFailureExcerpt(bad), /^⎯⎯ Failed Tests 1[\s\S]*AssertionError/);
+  assert.ok(!testFailureExcerpt(bad).includes('pass line'));
+  const tsc = ['> tsc --noEmit', 'src/a.ts(3,1): error TS2322: Type x', 'src/b.ts(9,2): error TS2304: Cannot find name y', 'ELIFECYCLE'].join('\n');
+  assert.match(typecheckExcerpt(tsc), /^2 error line\(s\)\nsrc\/a\.ts/);
+});
+
+test('check cache: tree key follows package inputs, ignores Markdown, stores only fresh passes', () => {
+  const repo = mkdtempSync(join(tmpdir(), 'cache-repo-'));
+  const g = (...a) => spawnSync('git', a, { cwd: repo, encoding: 'utf8' });
+  g('init', '-q');
+  mkdirSync(join(repo, 'client/src'), { recursive: true });
+  mkdirSync(join(repo, 'server/src'), { recursive: true });
+  writeFileSync(join(repo, 'client/src/a.ts'), 'export const a = 1;\n');
+  writeFileSync(join(repo, 'server/src/s.ts'), 'export const s = 1;\n');
+  writeFileSync(join(repo, '.gitignore'), 'node_modules/\n');
+  g('add', '-A');
+  g('-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-qm', 'init');
+  const k0 = treeKey(repo, 'client');
+  assert.match(k0, /^[0-9a-f]{40}$/);
+  writeFileSync(join(repo, 'client/README.md'), 'docs\n');
+  mkdirSync(join(repo, 'client/node_modules'), { recursive: true });
+  writeFileSync(join(repo, 'client/node_modules/x.js'), 'x');
+  writeFileSync(join(repo, 'server/src/s.ts'), 'export const s = 2;\n');
+  assert.equal(treeKey(repo, 'client'), k0, 'Markdown, ignored files and other packages do not change the key');
+  writeFileSync(join(repo, 'client/src/new.ts'), 'export {};\n');
+  const k1 = treeKey(repo, 'client');
+  assert.notEqual(k1, k0, 'an untracked source file changes the key');
+  assert.equal(spawnSync('git', ['status', '--porcelain'], { cwd: repo, encoding: 'utf8' }).stdout.includes('A '), false, 'the real index is untouched');
+
+  const c = openCache(repo);
+  assert.equal(c.get('client', 'typecheck'), null);
+  c.put('client', 'typecheck', '', { summary: 'ok' });
+  assert.equal(openCache(repo).get('client', 'typecheck').summary, 'ok');
+  assert.equal(openCache(repo).get('client', 'test:full'), null, 'per check');
+  c.put('server', 'test:full', '');
+  assert.ok(openCache(repo).get('server', 'test:unit'), 'the whole suite implies the unit suite');
+  c.put('client', 'test:files', 'a.test.ts');
+  assert.equal(openCache(repo).get('client', 'test:files', 'b.test.ts'), null, 'per variant');
+  writeFileSync(join(repo, 'client/src/a.ts'), 'export const a = 3;\n');
+  assert.equal(openCache(repo).get('client', 'typecheck'), null, 'a changed file misses the cache');
+  const key = cacheKey({ pkg: 'p', check: 'c', tree: 't' });
+  putPass(c.dir, key, {}, 1000);
+  assert.ok(getPass(c.dir, key, 1000 + TTL_MS - 1));
+  assert.equal(getPass(c.dir, key, 1000 + TTL_MS + 1), null, 'passes expire');
+});
+
+// ── finish check scoped to the agent's own files ────────────────────────────
+test('stop-check: only files the agent wrote count when its transcript is known', () => {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'scope-')));
+  const tr = [
+    { type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Edit', input: { file_path: join(dir, 'server/src/a.ts') } }] } },
+    { type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Write', input: { file_path: 'client/src/b.tsx' } }] } },
+    { type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Read', input: { file_path: join(dir, 'server/src/c.ts') } }] } },
+    { type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Write', input: { file_path: '/elsewhere/x.ts' } }] } },
+  ].map((e) => JSON.stringify(e)).join('\n');
+  assert.deepEqual([...touchedPaths(tr, dir)].sort(), ['client/src/b.tsx', 'server/src/a.ts']);
+  const changed = ['server/src/a.ts', 'server/src/c.ts', 'client/src/b.tsx', 'mcp/src/other-agent.ts'];
+  assert.deepEqual(scopePaths(changed, tr, dir), ['server/src/a.ts', 'client/src/b.tsx']);
+  assert.deepEqual(scopePaths(changed, '', dir), changed, 'no transcript: every changed file');
+});
+
+// ── reviewer bash: the check script ────────────────────────────────────────
+test('reviewer bash: verify.mjs with its own flags only; implementer and test-writer may run it', () => {
+  for (const cmd of [
+    'node .claude/agents/scripts/verify.mjs server --full --it',
+    'cd server && node ../.claude/agents/scripts/verify.mjs server --related src/a.ts src/b.ts --no-lint',
+    'node .claude/agents/scripts/verify.mjs client --files src/app/[id]/a.test.tsx --repeat 3 --no-cache',
+  ]) assert.equal(checkReviewerCommand(cmd, 'verify'), null, cmd);
+  for (const cmd of [
+    'node .claude/agents/scripts/verify.mjs server --outputFile x',
+    'node .claude/agents/scripts/verify.mjs server --repeat 99',
+    'node .claude/agents/scripts/verify.mjs nope --full',
+    'node other.mjs server',
+    'node .claude/agents/scripts/verify.mjs server > out.txt',
+    'node .claude/agents/scripts/verify.mjs server "src/*.ts"',
+  ]) assert.ok(checkReviewerCommand(cmd, 'verify'), cmd);
+  assert.ok(checkReviewerCommand('node .claude/agents/scripts/verify.mjs server', 'arch'), 'arch profile stays lint-only');
+  const ctx = { cwd: ROOT, projectDir: ROOT };
+  assert.equal(checkBash('node .claude/agents/scripts/verify.mjs server --related src/a.ts', ctx), null);
+  assert.equal(checkTestWriterBash('node .claude/agents/scripts/verify.mjs client --files src/a.test.tsx --repeat 3 --no-lint', ctx), null);
+});
+
+// ── correctness-reviewer and the plan-verifier gap mode ─────────────────────
+const CORR = (rows, verdict = 'CHANGES REQUESTED') => [`## Correctness Review\n**Verdict:** ${verdict} · Base \`origin/main\``, '### Findings',
+  '| ID | Severity | Location | Failure scenario | Evidence | Direction |', '|---|---|---|---|---|---|', ...rows, '### Checked and clean\n- async'].join('\n');
+test('stop-check correctness: path:line, a failure scenario, the severity scale, a consistent verdict', () => {
+  const good = '| B1 | WARNING | `server/src/x/service.ts:41` | 0 files → throws, 500 instead of AC-4 | `files[0].path` | guard empty list |';
+  assert.deepEqual(checkCorrectnessReport(CORR([good])), []);
+  assert.deepEqual(checkCorrectnessReport(CORR(['| — | — | — | — | — | — |'], 'PASS')), [], 'no findings');
+  const p = (rows, v) => checkCorrectnessReport(CORR(rows, v)).join('\n');
+  assert.match(p([good.replace('`server/src/x/service.ts:41`', 'service')]), /B1 has no path:line/);
+  assert.match(p([good.replace('0 files → throws, 500 instead of AC-4', '—')]), /B1 needs a concrete "Failure scenario"/);
+  assert.match(p([good.replace('WARNING', 'HIGH')]), /B1: severity must be one of/);
+  assert.match(p([good], 'PASS'), /Verdict is PASS, but 1 CRITICAL\/WARNING/);
+  assert.deepEqual(checkCorrectnessReport(CORR([good.replace('WARNING', 'SUGGESTION')], 'PASS')), [], 'suggestions do not block a PASS');
+  assert.match(checkCorrectnessReport('## Correctness Review\n### Findings\nNone.').join('\n'), /Missing "\*\*Verdict:\*\*/);
+});
+
+const GAP = (rows) => ['## Plan Gap Report', '**Overall:** GAPS FOUND · Implemented 1 · Missing 1', '### Matrix',
+  '| ID | Source | Requirement | Verdict | Evidence |', '|---|---|---|---|---|', ...rows, '### Gaps to fix\n- S2: tab'].join('\n');
+test('stop-check verifier: gap mode needs a gap report with a row per step and AC; a final run cannot return one', () => {
+  const brief = `${VERIFY_BRIEF}\nMode: gap`;
+  assert.ok(isGapBrief(brief) && isGapBrief('**Mode:** gap') && !isGapBrief(VERIFY_BRIEF));
+  const rows = ['| S1 | plan | route | Implemented | `server/src/modules/x/routes.ts:12` |', '| S2 | plan | tab | Missing | no tab in `client/src/app/x/page.tsx:3` |'];
+  assert.deepEqual(checkVerifierReport(GAP(rows), brief), []);
+  const p = (r, b = brief) => checkVerifierReport(r, b).join('\n');
+  assert.match(p(GAP([rows[0]])), /No matrix row for plan step\(s\): S2/);
+  assert.match(p(GAP([rows[0].replace('`server/src/modules/x/routes.ts:12`', 'looks right'), rows[1]])), /S1: "Implemented" needs the path:line/);
+  assert.match(p(GAP([rows[0].replace('Implemented', 'Met'), rows[1]])), /S1: gap verdict must be one of/);
+  assert.match(p(matrix(['| S1 | plan | a | Inspection | Met | `a.ts:3` |', '| S2 | plan | b | Inspection | Met | `b.ts:3` |'])), /says "Mode: gap": return a "## Plan Gap Report"/);
+  assert.match(p(GAP(rows), VERIFY_BRIEF), /final verification[\s\S]*not a gap report/);
+});
+
+// ── planner: anchors and execution batches ──────────────────────────────────
+const step = (n, pkg, { modify = true, anchors = true } = {}) => [`**S${n} [${pkg}] s${n}**`, `- Files: ${modify ? 'modify' : 'create'} \`${pkg}/src/f${n}.ts\``,
+  ...(anchors ? [`- Anchors: \`${pkg}/src/f${n}.ts:10\` — insert point`] : []), '- Covers: technical — x'].join('\n');
+const BATCHES = (rows) => ['### Execution batches', '| Batch | Steps | Packages | After | Parallel with |', '|---|---|---|---|---|', ...rows].join('\n');
+test('planner check: modifying steps need anchors; plans over 3 steps need execution batches with disjoint parallel packages', () => {
+  assert.deepEqual(checkAnchors([step(1, 'server'), step(2, 'client', { modify: false, anchors: false })].join('\n')), []);
+  assert.match(checkAnchors(step(1, 'server', { anchors: false })).join('\n'), /S1: modifies existing files, so add "- Anchors:/);
+  assert.match(checkAnchors(step(1, 'server').replace(':10`', '`')).join('\n'), /S1: modifies/, 'an anchor needs a line');
+  const three = [step(1, 'server'), step(2, 'server'), step(3, 'client')].join('\n');
+  assert.deepEqual(checkBatches(three), [], 'three steps need no batches');
+  const four = [step(1, 'server'), step(2, 'server'), step(3, 'client'), step(4, 'client')].join('\n');
+  assert.match(checkBatches(four).join('\n'), /4 steps: add "### Execution batches"/);
+  const ok = BATCHES(['| B1 | S1, S2 | server | — | B2 |', '| B2 | S3, S4 | client | — | B1 |']);
+  assert.deepEqual(checkBatches(`${four}\n${ok}`), []);
+  assert.match(checkBatches(`${four}\n${BATCHES(['| B1 | S1, S2 | server | — | — |', '| B2 | S2, S3 | client | B1 | — |'])}`).join('\n'), /S2 is in B1 and B2[\s\S]*miss step\(s\): S4/);
+  assert.match(checkBatches(`${four}\n${BATCHES(['| B1 | S1, S2 | server | — | B2 |', '| B2 | S3, S4 | server, client | — | — |'])}`).join('\n'), /B1 and B2 run in parallel but both touch server/, 'one-sided parallel declaration still checked');
+  const plan = PLAN([Q_MODE]).replace('**S1 [server] a**', four);
+  assert.match(checkPlanReport(plan).join('\n'), /Execution batches/, 'wired into the plan check');
+});

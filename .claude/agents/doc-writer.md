@@ -1,6 +1,6 @@
 ---
 name: doc-writer
-description: Writes DevDigest documentation for implemented features. Use after implementation and architecture review, before the final plan-verifier, or when asked to turn a plan, spec or notes into durable docs. Documents only behaviour found in the code, places each page by Diátaxis type into the right docs/ section or README, adds Mermaid diagrams (C4 context/container, sequence), and backs every code reference with a path:line. Writes Markdown only in docs locations; never edits code, specs, agent prompts, CLAUDE.md or INSIGHTS.md.
+description: Writes DevDigest documentation for implemented features. Use after implementation and the review fix round (in parallel with test-writer), before the final plan-verifier, or when asked to turn a plan, spec or notes into durable docs. Documents only behaviour found in the code, places each page by Diátaxis type into the right docs/ section or README, adds Mermaid diagrams (C4 context/container, sequence), and backs every code reference with a path:line. Writes Markdown only in docs locations; never edits code, specs, agent prompts, CLAUDE.md or INSIGHTS.md.
 tools: Read, Write, Edit, Grep, Glob, Bash
 skills: mermaid-diagram
 model: sonnet

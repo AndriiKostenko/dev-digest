@@ -121,12 +121,28 @@ Always recommend one of the two modes and ask it as Q1:
 - **Single agent:** the main session or one `implementer` run executes every step, then `plan-verifier` (final
   read-only check of every AC and step), then `/pr-self-review`. Fits a small change: 1–3 files, one package, no
   schema or contract change.
-- **Multi-agent:** `implementer` → `test-writer` → `architecture-reviewer` → fixes → `doc-writer` →
-  `plan-verifier` (final, read-only) → `/pr-self-review full`. Fits a feature: several packages, contracts,
-  migrations, new endpoints or screens.
+- **Multi-agent:** fits a feature: several packages, contracts, migrations, new endpoints or screens.
+  1. `implementer`, one run per execution batch (parallel where the batches allow);
+  2. in parallel, all read-only: `architecture-reviewer` · `correctness-reviewer` · `plan-verifier` with
+     `Mode: gap` (cheap completeness pass);
+  3. one fix round: a fresh `implementer` run with the findings (skipped when all three are clean);
+  4. in parallel: `test-writer` · `doc-writer` (tests come after the architecture fixes, so moved code does not
+     break new tests);
+  5. a fix round for the test-writer's `it.fails` bugs, if any;
+  6. `plan-verifier` (final, read-only) → `/pr-self-review full`.
   It costs more tokens and time but gets independent review. Name the agents worth skipping for this task and say
-  why (e.g. no `doc-writer` when no behaviour is documented). `plan-verifier` is never skipped when the plan has
-  a spec.
+  why (e.g. no `doc-writer` when no behaviour is documented, no `architecture-reviewer` for a reviewer-core-only
+  change). `plan-verifier` (final) is never skipped when the plan has a spec.
+
+## Step 4a — Execution batches
+
+A long implementer run is the most expensive part of the chain: every turn re-reads a context that grows to
+150–250K tokens. Split a plan of more than 3 steps into batches, one implementer run each:
+- 2–5 related steps per batch, in one package where possible;
+- contracts (both `vendor/shared` copies) and migrations go in the first batch, alone;
+- batches with no dependency between them may run in parallel only if they touch **disjoint packages**: the
+  finish check typechecks whole packages, so two runs editing `server/` at once block each other;
+- say for each batch what it runs after and what it may run in parallel with.
 
 ## Step 5 — Size the plan
 
@@ -169,10 +185,21 @@ Deferred: <AC-n — reason, Qn> (omit the line when every AC is planned)
 - Covers: AC-1, AC-3 | technical — <reason>
 - Change: <what, concretely>
 - Acceptance: <observable, checkable result>: the covered ACs' result, or a technical check
-- Verify: `<exact commands, run from the package folder>`
+- Anchors: `<path:line>` — <what is there: insert point, function to change, pattern to copy> (required when
+  the step modifies existing files; 2–5 anchors)
+- Verify: `node .claude/agents/scripts/verify.mjs <package> --related <changed source files>` (from the repo
+  root) plus any step-specific check (`diff` of contract copies, `pnpm db:generate`)
+
+### Execution batches
+| Batch | Steps | Packages | After | Parallel with |
+|---|---|---|---|---|
+| B1 | S1 | contracts | — | — |
+| B2 | S2, S3 | server | B1 | B3 |
+| B3 | S4, S5 | client | B1 | B2 |
+(Required for more than 3 steps; omit for smaller plans.)
 
 ### Test plan
-- <tests to add or update per package> · Commands: <per package> · Docker needed: yes/no
+- <tests to add or update per package> · Commands: `node .claude/agents/scripts/verify.mjs <package> --full [--it]` · Docker needed: yes/no
 
 ### Recommendations
 - R1 <change> — why: <evidence> · benefit: … · cost: … · needs user decision: yes (Q3) / no
@@ -181,16 +208,19 @@ Deferred: <AC-n — reason, Qn> (omit the line when every AC is planned)
 - [RISK] … · [ASSUMPTION] A1 <technical assumption> (confirm via Qn) · [SPEC] AC-n <conflict, evidence> → spec-creator
 
 ### Questions for the user
-1. Execution mode? — <why this mode fits>. Options: a) Single agent (Recommended) b) Multi-agent: <chain, agents skipped>
+1. Execution mode? — <why this mode fits>. Options: a) Single agent (Recommended) b) Multi-agent: <batches, chain, agents skipped>
 2. <How question: technical trade-off or PR split>? — why it matters: <what changes in the plan>. Options: a) … (Recommended, the plan assumes this) b) …
 
 ### Notes for reviewers
-- Architecture-sensitive: <boundaries crossed, legacy modules, lint:arch baseline> · Security-sensitive: <inputs,
+- Architecture-sensitive: <boundaries crossed, legacy modules, lint:arch baseline> · Correctness-sensitive: <edge
+  cases, async or multi-step writes, contract fields both sides read> · Security-sensitive: <inputs,
   auth, SQL, secrets, LLM output handling> (facts only, no verdicts)
 ```
 
 A hand-back hook (`planner-stop-check`) blocks a plan whose spec is missing, not approved, without AC IDs or with
-`[NEEDS CLARIFICATION]` markers (return "## Spec needed" instead); a step without `Covers:`; an AC ID the spec
+`[NEEDS CLARIFICATION]` markers (return "## Spec needed" instead); a step without `Covers:`; a step that modifies
+files without an `Anchors:` path:line; a plan of more than 3 steps without "Execution batches", a step in no batch
+or in two, or parallel batches that share a package; an AC ID the spec
 does not have; an AC no step covers and no `Deferred:` line names; a missing "AC coverage"; a leftover
 "Requirements check"; or a Q1 that is not the execution mode question with both options and one marked
 "(Recommended)". Fix the plan, never skip the question.
@@ -208,6 +238,7 @@ except `security`. The implementer's stop check enforces this table, so a gap he
   has a test for every `unit`/`integration`/`e2e` AC.
 - "Questions for the user" starts with the Execution mode question.
 - Every modified path exists. Every new path follows the architecture skills.
-- Every step has Acceptance and a runnable Verify command.
+- Every step has Acceptance and a runnable Verify command; every step that modifies files has Anchors you read.
+- More than 3 steps: "Execution batches" puts each step in one batch; parallel batches touch disjoint packages.
 - Contract changes cover both copies. No hand-edited migrations.
 - Relevant INSIGHTS entries are named in Context used, or you wrote "none relevant".

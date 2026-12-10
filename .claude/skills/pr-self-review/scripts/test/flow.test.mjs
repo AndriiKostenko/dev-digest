@@ -11,6 +11,7 @@ import { merge, finalize, freshness } from '../lib/core.mjs';
 import { paths, loadRouting, writeJson, readJson } from '../lib/state.mjs';
 import { takeSnapshot } from '../lib/snapshot.mjs';
 import { addWaiver } from '../waive.mjs';
+import { openCache } from '../lib/check-cache.mjs';
 
 const routing = loadRouting();
 
@@ -116,6 +117,25 @@ test('checks: typecheck failure is a non-waivable CRITICAL and sets failFast; mi
   const client = res.checks.find((c) => c.id === 'client:typecheck');
   assert.equal(client.status, 'skipped', 'client has no package.json in this repo');
   assert.ok(runner.calls.includes('pnpm lint:arch'));
+});
+
+test('checks: a cached pass for identical package inputs is reused; failures are never cached', (t) => {
+  const { repo } = setup();
+  t.after(repo.cleanup);
+  repo.write('server/src/modules/repos/routes.ts', 'export const routes = 6;\n');
+  const plan = collect({ cwd: repo.root, mode: 'quick', fetch: false, stateDir: repo.stateDir });
+  const failing = stubRunner({ 'pnpm test': 1 });
+  runChecks({ plan, routing: routing.config, runner: failing, cache: openCache(repo.root) });
+  const second = stubRunner();
+  const res = runChecks({ plan, routing: routing.config, runner: second, cache: openCache(repo.root) });
+  assert.ok(!second.calls.includes('pnpm typecheck'), 'typecheck passed before: reused');
+  assert.ok(!second.calls.includes('pnpm lint:arch'), 'lint:arch passed before: reused');
+  assert.ok(second.calls.includes('pnpm test'), 'the failed test run is not cached');
+  assert.equal(res.checks.find((c) => c.id === 'server:typecheck').cached, true);
+  repo.write('server/src/modules/repos/routes.ts', 'export const routes = 7;\n');
+  const third = stubRunner();
+  runChecks({ plan, routing: routing.config, runner: third, cache: openCache(repo.root) });
+  assert.ok(third.calls.includes('pnpm typecheck'), 'changed inputs run again');
 });
 
 test('checks: contract drift between the two vendor/shared copies', (t) => {

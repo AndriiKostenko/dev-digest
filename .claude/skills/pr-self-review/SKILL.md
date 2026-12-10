@@ -47,6 +47,10 @@ node $S/collect.mjs <auto|quick|full>          # or: node $S/collect.mjs --plan 
 node $S/checks.mjs
 ```
 
+typecheck, test and lint:arch passes are reused from the shared pass cache when the package's inputs are
+byte-identical to an earlier green run (an agent's `verify.mjs`, or a previous gate run); the line says
+`cached pass`. Add `--no-cache` to force every check to run.
+
 If it prints **FAIL FAST** (typecheck or tests fail): do not spawn reviewers. Run
 `node $S/gate.mjs finalize --fail-fast`, show the failures, offer to fix them, and stop.
 

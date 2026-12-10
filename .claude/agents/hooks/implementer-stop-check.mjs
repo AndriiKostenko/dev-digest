@@ -9,6 +9,10 @@
 //   3. tests     — test-writer only: the changed unit test files pass (`vitest run <files>`, no *.it.test.ts);
 //   4. mutants   — test-writer only: production files it mutated are restored from snapshots (lib/snapshots.mjs)
 //                  before anything else, always, and the agent is told once.
+// Scope: only changed files this agent wrote with Write/Edit/MultiEdit/NotebookEdit (from its transcript), so
+// parallel agents and work left in the tree by others do not block it; without a transcript, every changed file.
+// typecheck and test passes come from and go to the shared pass cache (pr-self-review/scripts/lib/check-cache.mjs),
+// so a green `verify.mjs` run right before the hand-back is not repeated.
 // After MAX_BLOCKS consecutive blocks it lets the agent stop, so a failure outside the task cannot loop forever;
 // the agent must then report it. The implementer's tests and lint:arch stay in its prompt (Docker, speed).
 import { execFileSync } from 'node:child_process';
@@ -22,6 +26,8 @@ import { MAX_BLOCKS, stateFile, readBlocks, writeBlocks } from './lib/stop-state
 import { isTestPath, isUnitTestFile } from './lib/test-paths.mjs';
 import { restoreSnapshots, clearSnapshots } from './lib/snapshots.mjs';
 import { readTranscript, afterHandback } from './lib/hook-input.mjs';
+import { openCache } from '../../skills/pr-self-review/scripts/lib/check-cache.mjs';
+import { toRepoPath } from './implementer-guard.mjs';
 
 export { MAX_BLOCKS };
 /** Routed skills the implementer does not own: security review is done by a separate agent. */
@@ -122,6 +128,32 @@ export function testFilesByPackage(paths) {
   return out;
 }
 
+const WRITE_TOOLS = new Set(['Write', 'Edit', 'MultiEdit', 'NotebookEdit']);
+
+/** Repo-relative paths the agent wrote with file tools, from its transcript (outside the repo dropped). */
+export function touchedPaths(jsonl, projectDir) {
+  const out = new Set();
+  for (const t of toolUses(jsonl)) {
+    if (!WRITE_TOOLS.has(t.name)) continue;
+    const p = t.input?.file_path ?? t.input?.notebook_path;
+    if (typeof p !== 'string' || !p) continue;
+    try {
+      const rel = toRepoPath(p, projectDir);
+      if (rel && !rel.startsWith('..')) out.add(rel);
+    } catch {
+      /* unresolvable path: nothing to check */
+    }
+  }
+  return out;
+}
+
+/** Changed paths this run is responsible for: the ones it wrote, or every changed path without a transcript. */
+export function scopePaths(changed, transcript, projectDir) {
+  if (!transcript) return changed;
+  const mine = touchedPaths(transcript, projectDir);
+  return changed.filter((p) => mine.has(p));
+}
+
 export function agentFromArgv(argv) {
   const i = argv.indexOf('--agent');
   return i >= 0 ? argv[i + 1] : 'implementer';
@@ -135,12 +167,14 @@ function readOr(path, fallback = '') {
   }
 }
 
-function runTypecheck(projectDir, pkg) {
+function runTypecheck(projectDir, pkg, cache) {
   const cwd = join(projectDir, pkg);
   if (!existsSync(join(cwd, 'node_modules'))) return { pkg, skipped: 'node_modules missing' };
+  if (cache?.get(pkg, 'typecheck')) return { pkg, ok: true, cached: true };
   const args = RUNNER[pkg] === 'pnpm' ? ['typecheck'] : ['run', 'typecheck'];
   try {
     execFileSync(RUNNER[pkg], args, { cwd, stdio: 'pipe', timeout: 120_000, encoding: 'utf8' });
+    cache?.put(pkg, 'typecheck', '', { summary: 'finish check' });
     return { pkg, ok: true };
   } catch (e) {
     const out = `${e.stdout ?? ''}${e.stderr ?? ''}`.trim().split('\n').slice(-40).join('\n');
@@ -148,12 +182,15 @@ function runTypecheck(projectDir, pkg) {
   }
 }
 
-function runTests(projectDir, pkg, files) {
+function runTests(projectDir, pkg, files, cache) {
   const cwd = join(projectDir, pkg);
   if (!existsSync(join(cwd, 'node_modules'))) return { pkg, skipped: 'node_modules missing' };
+  const variant = [...files].sort().join(',');
+  if (cache?.get(pkg, 'test:files', variant)) return { pkg, ok: true, cached: true };
   const [cmd, args] = RUNNER[pkg] === 'pnpm' ? ['pnpm', ['exec', 'vitest', 'run', ...files]] : ['npx', ['--no-install', 'vitest', 'run', ...files]];
   try {
     execFileSync(cmd, args, { cwd, stdio: 'pipe', timeout: 300_000, encoding: 'utf8' });
+    cache?.put(pkg, 'test:files', variant, { summary: 'finish check' });
     return { pkg, ok: true };
   } catch (e) {
     const out = `${e.stdout ?? ''}${e.stderr ?? ''}`.trim().split('\n').slice(-40).join('\n');
@@ -213,6 +250,7 @@ function main() {
   } catch {
     process.exit(0);
   }
+  paths = scopePaths(paths, transcript, projectDir);
   const relevant = paths.filter((p) => profile.relevant(p));
   let missing = null;
   try {
@@ -220,9 +258,10 @@ function main() {
   } catch {
     missing = null; // a broken routing file must not trap the agent; pr-self-review reports it
   }
-  const failed = packagesToCheck(relevant).map((p) => runTypecheck(projectDir, p)).filter((r) => r.ok === false);
+  const cache = openCache(projectDir);
+  const failed = packagesToCheck(relevant).map((p) => runTypecheck(projectDir, p, cache)).filter((r) => r.ok === false);
   const failedTests = profile.runTests
-    ? Object.entries(testFilesByPackage(relevant)).map(([pkg, files]) => runTests(projectDir, pkg, files)).filter((r) => r.ok === false)
+    ? Object.entries(testFilesByPackage(relevant)).map(([pkg, files]) => runTests(projectDir, pkg, files, cache)).filter((r) => r.ok === false)
     : [];
 
   const clean = !failed.length && !failedTests.length && !missing && !restored.length;

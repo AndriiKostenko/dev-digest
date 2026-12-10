@@ -19,6 +19,8 @@ Zod 3.25 (mcp/: Zod 4, required by MCP SDK v2) · Vitest 2.1 · Postgres 16 + pg
 ## Commands
 - Run everything: `./scripts/dev.sh` (flags: `--no-seed --no-client --db-only`)
 - Per package, from inside its folder: `typecheck`, `test`
+- Agents check a package with one call: `node .claude/agents/scripts/verify.mjs <pkg> [--related <files> | --full] [--it]`
+  (compact output, passes cached by tree hash; see [.claude/agents/README.md](.claude/agents/README.md))
 - Test strategy and CI matrix: [TESTING.md](TESTING.md)
 - Before opening a PR: `/pr-self-review full` (hook-enforced: `gh pr create`/`merge` need a fresh PASS). Dry run: `/pr-self-review --plan`
 
