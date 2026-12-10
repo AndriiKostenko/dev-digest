@@ -8,6 +8,7 @@ files. Read those before changing behaviour.
 
 | Agent | Responsibility | Model | Tools | Preloaded skills | Hard limits (hooks) |
 |---|---|---|---|---|---|
+| [spec-creator](spec-creator.md) | Writes a draft feature spec with EARS criteria (`<module>/specs/SPEC-NN-<slug>.md`, or `docs/specs/` when it spans modules) from the request and the design sources the user gives; asks blocking questions first, the rest inline | `opus` | Read, Grep, Glob, Write, Edit, Bash, Figma `create_session`/`get_metadata`/`get_screenshot` | — | [spec-creator-guard](hooks/spec-creator-guard.mjs), [planner-readonly-bash](hooks/planner-readonly-bash.mjs), [spec-creator-stop-check](hooks/spec-creator-stop-check.mjs) |
 | [researcher](researcher.md) | Answers one concrete question from the repo, external sources, or both, with evidence | `sonnet` | Read, Grep, Glob, Bash, WebSearch, WebFetch | — | [planner-readonly-bash](hooks/planner-readonly-bash.mjs) |
 | [implementation-planner](implementation-planner.md) | Checks the existing requirements and turns them into a Development Plan that respects modules, INSIGHTS, architecture skills and the skills the implementer will apply, with recommendations and questions for the user (always: single- vs multi-agent). Never writes specs | `opus` | Read, Grep, Glob, Bash, Skill | onion-architecture, frontend-ui-architecture, zod, postgresql-table-design | [planner-readonly-bash](hooks/planner-readonly-bash.mjs), [planner-stop-check](hooks/planner-stop-check.mjs) |
 | [implementer](implementer.md) | Executes an approved plan in `client/` and `server/`, runs the touched packages' checks, reports with evidence | `inherit` | Read, Edit, Write, Grep, Glob, Bash, Skill | onion-architecture, frontend-ui-architecture, zod | [implementer-guard](hooks/implementer-guard.mjs), [implementer-stop-check](hooks/implementer-stop-check.mjs) |
@@ -23,6 +24,9 @@ Security review is the one role still outside this set: it is planned as a separ
 ## Flow
 
 ```
+request (+ designs) ─► spec-creator ⇄ user (blocking questions) ─► draft ─► user approves the spec ─┐
+┌──────────────────────────────────────────────────────────────────────────────────────────────────┘
+▼
 task / spec ─► implementation-planner ─► Development Plan + Questions ─► user answers (Q1: single / multi-agent)
                         ▲                                                              │
      researcher answers open questions               single ─► implementer ─► /pr-self-review full ─► PR
@@ -37,7 +41,16 @@ task / spec ─► implementation-planner ─► Development Plan + Questions �
 The implementation-planner cannot ask the user itself. The main session puts the plan's "Questions for the user"
 (Q1 is always single-agent vs multi-agent) to the user with AskUserQuestion. If an answer overturns an assumption,
 it continues the planner via SendMessage for a revised plan. In single-agent mode only the implementer (or the main
-session) and `/pr-self-review` run. Specs are written by people or the main session, never by the planner.
+session) and `/pr-self-review` run. Specs are written by spec-creator (or by people), never by the planner.
+
+**Spec loop.** spec-creator cannot ask the user. The main session:
+1. starts it with the feature request and every design source the user gave: text, Figma links, screenshot paths
+   (inside or outside the repo), the screens or code to compare with;
+2. while the report says `BLOCKING QUESTIONS` (no file yet), asks its "Questions for the user" with AskUserQuestion
+   (≤ 4 per round, options as written) and sends the answers back with SendMessage to the same agent;
+3. on `DRAFT READY`, shows the user the draft path and its inline Open questions; the user's answers or comments go
+   back the same way;
+4. when the user approves, sets `Status: approved` itself. spec-creator never sets it.
 
 architecture-reviewer is the earlier whole-change pass. `/pr-self-review` stays the authoritative gate and
 reviews with the same skills.
@@ -46,6 +59,7 @@ reviews with the same skills.
 
 | Agent | Needs in its prompt | Returns | Returns instead when blocked |
 |---|---|---|---|
+| spec-creator | The feature request and design sources (text, Figma links, screenshot paths, code to compare); on resume, the user's answers or comments | Spec Report: spec path, state (`BLOCKING QUESTIONS` without a file / `DRAFT READY`), summary, design review highlights, blocking Questions for the user (options, recommended first), the draft's Open questions, proposed edits outside the spec | `Clarification needed` |
 | researcher | One concrete question: scope, repo vs external | Repo, external or combined research report: findings with `path:line`/URL evidence, confidence, "Not found" | `Clarification needed` (1–4 questions) |
 | implementation-planner | The task with its existing requirements (task text and/or spec in `<module>/specs/`, `docs/specs/`) | Development Plan: Goal, Scope, Requirements check, Context used, Constraints, **Skill map**, Steps (Files / Change / Acceptance / Verify), Test plan, Recommendations, Risks, Questions for the user (Q1: execution mode), Notes for reviewers | `Clarification needed` (blocking requirement gaps) |
 | implementer | The **full text** of an approved Development Plan | Implementation Report: Status, per-step table with skills loaded, Changes, Verification with command output, Deviations, Blockers, facts for reviewers, follow-ups, INSIGHTS candidates | `Plan issues`, or a report with `Status: PARTIAL / BLOCKED` |
@@ -78,14 +92,16 @@ session's mode (see root [INSIGHTS.md](../../INSIGHTS.md)). The project-wide pr-
 
 | Hook | Wired on | Blocks |
 |---|---|---|
-| `planner-readonly-bash` | PreToolUse Bash (implementation-planner, researcher, doc-writer) | anything not on a read-only allowlist (git log/show/diff/grep/blame…, ls, cat, grep, jq, find without -exec/-delete, `gh pr/issue view/list`), `$(…)`, `$VAR`/`${…}` and brace expansion, unquoted `(`/`)` (subshells, zsh glob qualifiers, `=(…)`), output redirection to files (incl. `>&2x` and `uniq`'s output operand), `git grep -O`/`--open…`, any `.env` argument, background jobs. `sort` and `uniq` take only allowlisted flags (`sort --compress-program` runs a program) |
+| `planner-readonly-bash` | PreToolUse Bash (implementation-planner, researcher, doc-writer, spec-creator) | anything not on a read-only allowlist (git log/show/diff/grep/blame…, ls, cat, grep, jq, find without -exec/-delete, `gh pr/issue view/list`), `$(…)`, `$VAR`/`${…}` and brace expansion, unquoted `(`/`)` (subshells, zsh glob qualifiers, `=(…)`), output redirection to files (incl. `>&2x` and `uniq`'s output operand), `git grep -O`/`--open…`, any `.env` argument, background jobs. `sort` and `uniq` take only allowlisted flags (`sort --compress-program` runs a program) |
 | `reviewer-readonly-bash` | PreToolUse Bash, `--profile arch\|verify` | the planner allowlist plus exact shapes: `arch` adds `pnpm lint:arch` and `depcruise` to stdout; `verify` adds typecheck, test and `vitest run` (no `-u`, `--outputFile`, `--coverage`, watch; a value flag such as `-t` never takes a following flag as its value) |
 | `implementer-guard` | PreToolUse Bash, Write, Edit, MultiEdit, NotebookEdit, Read, Grep | commit/push/PR and destructive git; `docker compose down` and volumes; `db:migrate`/`db:seed`/`drizzle-kit push`; recursive `rm`; installs from the repo root; edits to `server/src/db/migrations/`, `.claude/`, `.git/`, `.env*`, lockfiles, `CLAUDE.md`, `INSIGHTS.md`; Bash writes or `cd`/`pushd` that name `.claude` or `.git`; `git config` writes; reading or grepping `.env`. Paths are checked after resolving symlinks and match case-insensitively (macOS filesystem) |
 | `test-writer-guard` | same as implementer-guard | everything implementer-guard blocks, plus writes outside test paths, Write on production code, any install, Bash file writes, `vitest -u`, `e2e:hermetic`. Edit on production source is allowed only to plant a mutant: it snapshots the file first, keyed by `agent_id` |
 | `doc-writer-guard` | PreToolUse Write, Edit, MultiEdit, NotebookEdit, Read, Grep | Markdown outside `docs/**`, `<module>/docs/**` and README files; specs, `docs/agent-prompts/*` (except its README), fixtures, design-specs, `server/clones/**`, `CLAUDE.md`, `INSIGHTS.md`, in any letter case; Read and Grep of `.env` |
+| `spec-creator-guard` | PreToolUse Write, Edit, MultiEdit, NotebookEdit, Read, Grep | writes anywhere but `<module>/specs/SPEC-NN-<slug>.md` and `docs/specs/SPEC-NN-<slug>.md`; editing a spec whose current `Status` is not `draft`; any `Status:` other than exactly `draft` in written text; Read and Grep outside the repo, except Read of an image (`.png`, `.jpg`, `.jpeg`, `.webp`, `.gif`: design screenshots); Read and Grep of `.env`. Paths resolve symlinks and match case-insensitively |
 | `implementer-stop-check` | PreToolUse SubagentHandback + Stop, `--agent implementer\|test-writer` | handing back while typecheck fails in a changed package or a changed file's routed skills were not loaded. test-writer also: changed unit tests fail, or a mutant is still in place (restored from the snapshot, then reported once) |
 | `reviewer-stop-check` | PreToolUse SubagentHandback + Stop, `--agent architecture-reviewer\|plan-verifier` | a report that skips `lint:arch` for server changes or has findings without `path:line` in Location/Evidence; a matrix missing a plan step, using another verdict, or a `Met` without evidence in its Evidence column |
 | `planner-stop-check` | PreToolUse SubagentHandback + Stop (implementation-planner) | a plan (not `Clarification needed`) without a `Requirements check` section, or whose first question in `Questions for the user` is not the execution mode with both `Single agent` and `Multi-agent` and one option marked `(Recommended)` |
+| `spec-creator-stop-check` | PreToolUse SubagentHandback + Stop | handing back while a draft this run wrote misses `# Spec:`, a matching and unique `Spec ID`, `Status: draft` or a valid `Supersedes:`; misses, empties or reorders a template section; has an AC that is not `- **AC-N**` numbered 1..n, not an EARS pattern, without `shall` or with vague words; skips its `designs/SPEC-NN/` folder in Design review; or a report that does not name the spec or lacks "Questions for the user". A report without a draft passes only as `Clarification needed` or `BLOCKING QUESTIONS` with at least one question. Approved and implemented specs are never checked |
 | `doc-writer-stop-check` | PreToolUse SubagentHandback + Stop | inline code spans on added doc lines that name a path, route, identifier or alias not found in the repo |
 
 **When the checks run.** Subagents finish by calling `SubagentHandback`. This was observed in Claude Code

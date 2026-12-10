@@ -1,0 +1,101 @@
+#!/usr/bin/env node
+// PreToolUse hook for the `spec-creator` subagent (Write/Edit/MultiEdit/NotebookEdit/Read/Grep; Bash goes through
+// planner-readonly-bash.mjs). The spec-creator may write only its own drafts:
+//   <module>/specs/SPEC-NN-<slug>.md   one-module feature, module ∈ server, client, reviewer-core, e2e, mcp
+//   docs/specs/SPEC-NN-<slug>.md       feature that spans several modules
+// and only while the file stays `Status: draft`. It never touches approved or implemented specs, the older
+// M*-*.md specs, specs/README.md or design files. A change to an approved spec is a new draft with `Supersedes:`.
+// Reads follow implementer-guard (repo only, no .env), except images: the user may hand over design screenshots
+// from anywhere (~/Downloads, Desktop), so Read of an image file is allowed outside the repo too.
+import { existsSync, readFileSync } from 'node:fs';
+import { isAbsolute, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { checkFile, checkGrep, toRepoPath } from './implementer-guard.mjs';
+
+const WRITE_TOOLS = ['Write', 'Edit', 'MultiEdit', 'NotebookEdit'];
+export const MODULES = ['server', 'client', 'reviewer-core', 'e2e', 'mcp'];
+// Case-insensitive: on the default macOS filesystem `Server/Specs/spec-01-x.md` is the same file.
+// Group 1 = the specs folder, group 2 = the number.
+export const SPEC_PATH = new RegExp(String.raw`^((?:${MODULES.join('|')}|docs)/specs)/SPEC-(\d{2,})-([a-z0-9]+(?:-[a-z0-9]+)*)\.md$`, 'i');
+export const IMAGE = /\.(png|jpe?g|webp|gif)$/i;
+const STATUS_LINE = /^Status:[ \t]*(.*)$/im;
+
+export const isSpecPath = (rel) => Boolean(rel && SPEC_PATH.test(rel));
+
+/** The `Status:` value of a spec text, lower-cased; null when there is no Status line. */
+export function specStatus(md) {
+  const m = String(md ?? '').match(STATUS_LINE);
+  return m ? m[1].trim().toLowerCase() : null;
+}
+
+/** A Status line in new text that is not exactly `Status: draft`. */
+const setsOtherStatus = (text) =>
+  [...String(text ?? '').matchAll(/^Status:[ \t]*(.*)$/gim)].some((m) => m[1].trim() !== 'draft');
+
+/**
+ * @param toolInput the tool's input (file_path, content, new_string, edits)
+ * @param readCurrent (abs) => current file text, or null when the file does not exist
+ * @returns {string|null} reason to block, or null to allow
+ */
+export function checkSpecCreatorFile(toolName, toolInput, projectDir, readCurrent = defaultRead) {
+  const ti = toolInput ?? {};
+  const filePath = ti.file_path ?? ti.notebook_path;
+  if (toolName === 'Read' && typeof filePath === 'string' && isAbsolute(filePath) && IMAGE.test(filePath)) return null;
+  // Outside-repo and .env checks only; the write allowlist below is stricter than implementer-guard's deny-list.
+  const base = checkFile('Read', filePath, projectDir);
+  if (base) return base;
+  if (!WRITE_TOOLS.includes(toolName)) return null;
+  const rel = toRepoPath(filePath, projectDir);
+  if (toolName === 'NotebookEdit' || !isSpecPath(rel)) {
+    return `${rel}: the spec-creator writes only its drafts, <module>/specs/SPEC-NN-<slug>.md ` +
+      `(module: ${MODULES.join(', ')}) or docs/specs/SPEC-NN-<slug>.md for a cross-module feature. ` +
+      'Put anything else in your report';
+  }
+  const abs = isAbsolute(filePath) ? filePath : resolve(projectDir, filePath);
+  const current = readCurrent(abs);
+  if (current !== null) {
+    const status = specStatus(current);
+    if (status !== 'draft') {
+      return `${rel} has Status: ${status ?? '(none)'}; only drafts are editable. Write a new spec with ` +
+        `"Supersedes: ${rel}" instead`;
+    }
+  }
+  if (toolName === 'Write') {
+    if (specStatus(ti.content) !== 'draft' || setsOtherStatus(ti.content)) {
+      return `${rel}: a spec you write must say exactly "Status: draft"; the user approves it, not you`;
+    }
+    return null;
+  }
+  const newTexts = toolName === 'MultiEdit' ? (ti.edits ?? []).map((e) => e?.new_string) : [ti.new_string];
+  if (newTexts.some(setsOtherStatus)) {
+    return `${rel}: only "Status: draft" is allowed; approved and implemented are set by the user`;
+  }
+  return null;
+}
+
+function defaultRead(abs) {
+  try {
+    return existsSync(abs) ? readFileSync(abs, 'utf8') : null;
+  } catch {
+    return '';
+  }
+}
+
+function main() {
+  let input;
+  try {
+    input = JSON.parse(readFileSync(0, 'utf8') || '{}');
+  } catch {
+    process.stderr.write('spec-creator-guard: could not parse hook input; blocking.\n');
+    process.exit(2);
+  }
+  if (![...WRITE_TOOLS, 'Read', 'Grep'].includes(input.tool_name)) process.exit(0);
+  const projectDir = process.env.CLAUDE_PROJECT_DIR || input.cwd || process.cwd();
+  const ti = input.tool_input ?? {};
+  const reason = input.tool_name === 'Grep' ? checkGrep(ti, projectDir) : checkSpecCreatorFile(input.tool_name, ti, projectDir);
+  if (!reason) process.exit(0);
+  process.stderr.write(`Blocked by spec-creator-guard: ${reason}.\n`);
+  process.exit(2);
+}
+
+if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) main();

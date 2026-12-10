@@ -64,9 +64,9 @@ export function checkCoverage(root, config) {
   return { skills: dirs, unrouted, missing, scopeMismatch };
 }
 
-/** "M2-severity-counters.md" → "severity-counters"; "pr-self-review.md" → "pr-self-review". */
+/** "M2-severity-counters.md" or "SPEC-07-severity-counters.md" → "severity-counters"; "pr-self-review.md" → "pr-self-review". */
 export function specSlug(path) {
-  return basename(path, '.md').replace(/^M\d+-/i, '').toLowerCase();
+  return basename(path, '.md').replace(/^(?:M\d+|SPEC-\d+)-/i, '').toLowerCase();
 }
 
 /**
@@ -109,7 +109,7 @@ export function matchSpecs({ candidates, changedPaths, branch, commitText, branc
   return out;
 }
 
-/** Expand spec globs against a list of repo files (tracked + untracked). */
+/** Expand spec globs against a list of repo files (tracked + untracked). A folder's README.md is not a spec. */
 export function specCandidates(allFiles, specGlobs) {
-  return allFiles.filter((p) => specGlobs.some((g) => globToRegExp(g).test(p))).sort();
+  return allFiles.filter((p) => basename(p).toLowerCase() !== 'readme.md' && specGlobs.some((g) => globToRegExp(g).test(p))).sort();
 }

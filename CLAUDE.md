@@ -34,7 +34,7 @@ Zod 3.25 (mcp/: Zod 4, required by MCP SDK v2) · Vitest 2.1 · Postgres 16 + pg
 - Never `docker compose down -v`: it deletes the dev DB volume with all imported repos.
 
 ## Where to look (linked, not loaded — open only when relevant)
-- Feature work → `<module>/specs/` first.
+- Feature work → `<module>/specs/` first; features spanning modules → `docs/specs/`.
 - Deeper docs → `<module>/docs/` · [docs/](docs/) · agent prompts: [docs/agent-prompts/](docs/agent-prompts/)
 - Known pitfalls → `<module>/INSIGHTS.md` · [INSIGHTS.md](INSIGHTS.md)
 - After the user's first prompt and before any work, identify the module and read its INSIGHTS.md (root INSIGHTS.md for cross-module topics); name the 2–3 relevant entries.
