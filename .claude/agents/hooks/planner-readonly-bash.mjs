@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-// PreToolUse hook for the `planner` subagent (wired in .claude/agents/planner.md frontmatter).
+// PreToolUse hook for the `implementation-planner` subagent (wired in .claude/agents/implementation-planner.md frontmatter;
+// researcher and doc-writer reuse it).
 // The planner gets Bash only to read git history. This hook lets through read-only commands from an
 // allowlist and blocks everything else with exit 2 (stderr goes back to the agent).
 //

@@ -9,7 +9,7 @@ files. Read those before changing behaviour.
 | Agent | Responsibility | Model | Tools | Preloaded skills | Hard limits (hooks) |
 |---|---|---|---|---|---|
 | [researcher](researcher.md) | Answers one concrete question from the repo, external sources, or both, with evidence | `sonnet` | Read, Grep, Glob, Bash, WebSearch, WebFetch | — | [planner-readonly-bash](hooks/planner-readonly-bash.mjs) |
-| [planner](planner.md) | Turns a task into a Development Plan that respects modules, INSIGHTS, architecture skills and the skills the implementer will apply | `opus` | Read, Grep, Glob, Bash, Skill | onion-architecture, frontend-ui-architecture, zod, postgresql-table-design | [planner-readonly-bash](hooks/planner-readonly-bash.mjs) |
+| [implementation-planner](implementation-planner.md) | Checks the existing requirements and turns them into a Development Plan that respects modules, INSIGHTS, architecture skills and the skills the implementer will apply, with recommendations and questions for the user (always: single- vs multi-agent). Never writes specs | `opus` | Read, Grep, Glob, Bash, Skill | onion-architecture, frontend-ui-architecture, zod, postgresql-table-design | [planner-readonly-bash](hooks/planner-readonly-bash.mjs), [planner-stop-check](hooks/planner-stop-check.mjs) |
 | [implementer](implementer.md) | Executes an approved plan in `client/` and `server/`, runs the touched packages' checks, reports with evidence | `inherit` | Read, Edit, Write, Grep, Glob, Bash, Skill | onion-architecture, frontend-ui-architecture, zod | [implementer-guard](hooks/implementer-guard.mjs), [implementer-stop-check](hooks/implementer-stop-check.mjs) |
 | [test-writer](test-writer.md) | Writes client, server and reviewer-core tests with the project testing skills; proves each test can fail; reports suspected bugs | `inherit` | Read, Edit, Write, Grep, Glob, Bash, Skill | — (loads per test file) | [test-writer-guard](hooks/test-writer-guard.mjs), [implementer-stop-check](hooks/implementer-stop-check.mjs) `--agent test-writer` |
 | [architecture-reviewer](architecture-reviewer.md) | Checks changed files against the onion rings and client structure rules: `lint:arch` first, then what rules can't express | `opus` | Read, Grep, Glob, Bash | onion-architecture, frontend-ui-architecture | [reviewer-readonly-bash](hooks/reviewer-readonly-bash.mjs) `--profile arch`, [reviewer-stop-check](hooks/reviewer-stop-check.mjs) |
@@ -23,12 +23,21 @@ Security review is the one role still outside this set: it is planned as a separ
 ## Flow
 
 ```
-task / spec ─► planner ─► Development Plan ─► user approves ─► implementer ─► test-writer (optional)
-                  ▲                                                                  │
-     researcher answers open questions                       architecture-reviewer + plan-verifier (parallel)
+task / spec ─► implementation-planner ─► Development Plan + Questions ─► user answers (Q1: single / multi-agent)
+                        ▲                                                              │
+     researcher answers open questions               single ─► implementer ─► /pr-self-review full ─► PR
+
+                                                     multi  ─► implementer ─► test-writer (optional)
                                                                                      │
-                                                                fixes ─► doc-writer ─► /pr-self-review full ─► PR
+                                                     architecture-reviewer + plan-verifier (parallel)
+                                                                                     │
+                                                     fixes ─► doc-writer ─► /pr-self-review full ─► PR
 ```
+
+The implementation-planner cannot ask the user itself. The main session puts the plan's "Questions for the user"
+(Q1 is always single-agent vs multi-agent) to the user with AskUserQuestion. If an answer overturns an assumption,
+it continues the planner via SendMessage for a revised plan. In single-agent mode only the implementer (or the main
+session) and `/pr-self-review` run. Specs are written by people or the main session, never by the planner.
 
 architecture-reviewer is the earlier whole-change pass. `/pr-self-review` stays the authoritative gate and
 reviews with the same skills.
@@ -38,7 +47,7 @@ reviews with the same skills.
 | Agent | Needs in its prompt | Returns | Returns instead when blocked |
 |---|---|---|---|
 | researcher | One concrete question: scope, repo vs external | Repo, external or combined research report: findings with `path:line`/URL evidence, confidence, "Not found" | `Clarification needed` (1–4 questions) |
-| planner | The task, ideally with its spec (`<module>/specs/`, `docs/specs/`) | Development Plan: Goal, Scope, Context used, Constraints, **Skill map**, Steps (Files / Change / Acceptance / Verify), Test plan, Risks, Notes for reviewers | `Clarification needed` |
+| implementation-planner | The task with its existing requirements (task text and/or spec in `<module>/specs/`, `docs/specs/`) | Development Plan: Goal, Scope, Requirements check, Context used, Constraints, **Skill map**, Steps (Files / Change / Acceptance / Verify), Test plan, Recommendations, Risks, Questions for the user (Q1: execution mode), Notes for reviewers | `Clarification needed` (blocking requirement gaps) |
 | implementer | The **full text** of an approved Development Plan | Implementation Report: Status, per-step table with skills loaded, Changes, Verification with command output, Deviations, Blockers, facts for reviewers, follow-ups, INSIGHTS candidates | `Plan issues`, or a report with `Status: PARTIAL / BLOCKED` |
 | test-writer | The plan's Steps and Test plan plus the implementer report, or a target with its expected behaviour | Test Report: tests per plan item with mutant results, 3× runs, skipped count, Suspected bugs (`it.fails`), changed assertions, Not covered, skills loaded | `Clarification needed`, or `Status: BLOCKED` |
 | architecture-reviewer | Base ref (default `origin/main`); optionally the plan's and implementer's reviewer notes | Architecture Review: verdict, Deterministic checks (`lint:arch`, baseline count), Findings with `path:line` and rule, Pre-existing, Checked and clean, Not verifiable | `Nothing to review` |
@@ -52,7 +61,7 @@ candidates via `/engineering-insights`.
 
 [`../skills/pr-self-review/routing.json`](../skills/pr-self-review/routing.json) decides which project skill owns a
 file. Four places use it:
-- the planner builds the plan's **Skill map** from it;
+- the implementation-planner builds the plan's **Skill map** from it;
 - the implementer loads skills by it, and `implementer-stop-check` enforces this by importing pr-self-review's own
   `routeFile`;
 - the test-writer is held to the same routing for test files. Its profile exempts `security`,
@@ -69,13 +78,14 @@ session's mode (see root [INSIGHTS.md](../../INSIGHTS.md)). The project-wide pr-
 
 | Hook | Wired on | Blocks |
 |---|---|---|
-| `planner-readonly-bash` | PreToolUse Bash (planner, doc-writer) | anything not on a read-only allowlist (git log/show/diff/grep/blame…, ls, cat, grep, jq, find without -exec/-delete, `gh pr/issue view/list`), `$(…)`, `$VAR`/`${…}` and brace expansion, unquoted `(`/`)` (subshells, zsh glob qualifiers, `=(…)`), output redirection to files (incl. `>&2x` and `uniq`'s output operand), `git grep -O`/`--open…`, any `.env` argument, background jobs. `sort` and `uniq` take only allowlisted flags (`sort --compress-program` runs a program) |
+| `planner-readonly-bash` | PreToolUse Bash (implementation-planner, researcher, doc-writer) | anything not on a read-only allowlist (git log/show/diff/grep/blame…, ls, cat, grep, jq, find without -exec/-delete, `gh pr/issue view/list`), `$(…)`, `$VAR`/`${…}` and brace expansion, unquoted `(`/`)` (subshells, zsh glob qualifiers, `=(…)`), output redirection to files (incl. `>&2x` and `uniq`'s output operand), `git grep -O`/`--open…`, any `.env` argument, background jobs. `sort` and `uniq` take only allowlisted flags (`sort --compress-program` runs a program) |
 | `reviewer-readonly-bash` | PreToolUse Bash, `--profile arch\|verify` | the planner allowlist plus exact shapes: `arch` adds `pnpm lint:arch` and `depcruise` to stdout; `verify` adds typecheck, test and `vitest run` (no `-u`, `--outputFile`, `--coverage`, watch; a value flag such as `-t` never takes a following flag as its value) |
 | `implementer-guard` | PreToolUse Bash, Write, Edit, MultiEdit, NotebookEdit, Read, Grep | commit/push/PR and destructive git; `docker compose down` and volumes; `db:migrate`/`db:seed`/`drizzle-kit push`; recursive `rm`; installs from the repo root; edits to `server/src/db/migrations/`, `.claude/`, `.git/`, `.env*`, lockfiles, `CLAUDE.md`, `INSIGHTS.md`; Bash writes or `cd`/`pushd` that name `.claude` or `.git`; `git config` writes; reading or grepping `.env`. Paths are checked after resolving symlinks and match case-insensitively (macOS filesystem) |
 | `test-writer-guard` | same as implementer-guard | everything implementer-guard blocks, plus writes outside test paths, Write on production code, any install, Bash file writes, `vitest -u`, `e2e:hermetic`. Edit on production source is allowed only to plant a mutant: it snapshots the file first, keyed by `agent_id` |
 | `doc-writer-guard` | PreToolUse Write, Edit, MultiEdit, NotebookEdit, Read, Grep | Markdown outside `docs/**`, `<module>/docs/**` and README files; specs, `docs/agent-prompts/*` (except its README), fixtures, design-specs, `server/clones/**`, `CLAUDE.md`, `INSIGHTS.md`, in any letter case; Read and Grep of `.env` |
 | `implementer-stop-check` | PreToolUse SubagentHandback + Stop, `--agent implementer\|test-writer` | handing back while typecheck fails in a changed package or a changed file's routed skills were not loaded. test-writer also: changed unit tests fail, or a mutant is still in place (restored from the snapshot, then reported once) |
 | `reviewer-stop-check` | PreToolUse SubagentHandback + Stop, `--agent architecture-reviewer\|plan-verifier` | a report that skips `lint:arch` for server changes or has findings without `path:line` in Location/Evidence; a matrix missing a plan step, using another verdict, or a `Met` without evidence in its Evidence column |
+| `planner-stop-check` | PreToolUse SubagentHandback + Stop (implementation-planner) | a plan (not `Clarification needed`) without a `Requirements check` section, or whose first question in `Questions for the user` is not the execution mode with both `Single agent` and `Multi-agent` and one option marked `(Recommended)` |
 | `doc-writer-stop-check` | PreToolUse SubagentHandback + Stop | inline code spans on added doc lines that name a path, route, identifier or alias not found in the repo |
 
 **When the checks run.** Subagents finish by calling `SubagentHandback`. This was observed in Claude Code
@@ -136,7 +146,7 @@ node --test .claude/agents/hooks/hooks.test.mjs   # Node ≥ 22; pass the file, 
 
 ## Sources
 
-### Behind planner and implementer
+### Behind implementation-planner and implementer
 
 | Rule | Source |
 |---|---|
@@ -226,6 +236,6 @@ node --test .claude/agents/hooks/hooks.test.mjs   # Node ≥ 22; pass the file, 
 - New report or finish check: wire it on PreToolUse `SubagentHandback` **and** Stop (the contract test enforces
   this), and keep side effects that must always happen in the Stop path.
 - Frontmatter edits take effect in the next session. A new agent file is picked up after your next message.
-- New project skill: route it in `routing.json` (pr-self-review fails on unrouted skills). Planner and implementer
+- New project skill: route it in `routing.json` (pr-self-review fails on unrouted skills). The implementation-planner and implementer
   pick it up from there. Add it to an agent's `skills:` only if nearly every task needs it.
 - Update this page when an agent's tools, model, skills, hooks or outputs change.
