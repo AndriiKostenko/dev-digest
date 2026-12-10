@@ -1,8 +1,9 @@
 // Pure-function tests: glob, routing, findings, render, secrets, drift helpers, hook decisions.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { matchGlob } from '../lib/glob.mjs';
-import { routeFile, matchSpecs, specSlug, branchAlreadyMerged } from '../lib/routing.mjs';
+import { routeFile, matchSpecs, specSlug, specCandidates, branchAlreadyMerged } from '../lib/routing.mjs';
 import { parseInsights, insightsForBucket } from '../lib/insights.mjs';
 import { chunkFiles } from '../collect.mjs';
 import { loadRouting } from '../lib/state.mjs';
@@ -50,6 +51,13 @@ test('routing: quick mode keeps only security and the module architecture skill'
 
 test('specs: matched by diff, branch name or commit message', () => {
   assert.equal(specSlug('client/specs/M2-severity-counters.md'), 'severity-counters');
+  assert.equal(specSlug('server/specs/SPEC-07-pr-digest.md'), 'pr-digest', 'spec-creator specs drop the SPEC-NN prefix');
+  const globs = JSON.parse(readFileSync(new URL('../../routing.json', import.meta.url), 'utf8')).specs;
+  assert.deepEqual(
+    specCandidates(['docs/specs/README.md', 'docs/specs/SPEC-09-x.md', 'server/specs/README.md', 'server/specs/SPEC-07-y.md', 'server/specs/M1-run-cost.md', 'server/specs/designs/SPEC-07/a.png'], globs),
+    ['docs/specs/SPEC-09-x.md', 'server/specs/M1-run-cost.md', 'server/specs/SPEC-07-y.md'],
+    'README files are not specs; SPEC-NN specs are found in module folders and docs/specs',
+  );
   const candidates = ['client/specs/M2-severity-counters.md', 'server/specs/M1-run-cost.md', 'docs/specs/pr-self-review.md'];
   const m = (o) => matchSpecs({ candidates, changedPaths: [], branch: 'feat/other', commitText: '', ...o }).map((s) => s.path);
   assert.deepEqual(m({ branch: 'feat/severity-counters' }), ['client/specs/M2-severity-counters.md']);

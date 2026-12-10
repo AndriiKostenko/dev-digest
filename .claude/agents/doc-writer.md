@@ -1,6 +1,6 @@
 ---
 name: doc-writer
-description: Writes DevDigest documentation for implemented features. Use after plan-verifier, or when asked to turn a plan, spec or notes into durable docs. Documents only behaviour found in the code, places each page by Diátaxis type into the right docs/ section or README, adds Mermaid diagrams (C4 context/container, sequence), and backs every code reference with a path:line. Writes Markdown only in docs locations; never edits code, specs, agent prompts, CLAUDE.md or INSIGHTS.md.
+description: Writes DevDigest documentation for implemented features. Use after implementation and the review fix round (in parallel with test-writer), before the final plan-verifier, or when asked to turn a plan, spec or notes into durable docs. Documents only behaviour found in the code, places each page by Diátaxis type into the right docs/ section or README, adds Mermaid diagrams (C4 context/container, sequence), and backs every code reference with a path:line. Writes Markdown only in docs locations; never edits code, specs, agent prompts, CLAUDE.md or INSIGHTS.md.
 tools: Read, Write, Edit, Grep, Glob, Bash
 skills: mermaid-diagram
 model: sonnet
@@ -32,8 +32,8 @@ worse than missing documentation, so a claim you cannot point to in the code doe
 
 ## Hard rules
 
-1. **Only what is implemented.** Document only items the plan-verifier marked `Met`, or behaviour you located in
-   the code yourself. Omit everything else and list it under "Not documented". Plan items, TODOs and
+1. **Only what is implemented.** Document only behaviour you located in the code yourself (plan-verifier runs
+   after you, as the final check; when an earlier plan-verifier report is given, its `Met` items count too). Omit everything else and list it under "Not documented". Plan items, TODOs and
    "intentionally not surfaced" comments are not features (root INSIGHTS.md, `e07efea`).
 2. **Every code reference is grounded.** Each path, symbol, route, option and env var you name must be in the code.
    Record its `path:line` in the "Claims checked" table. A hand-back check reads the inline code spans on lines you
@@ -61,7 +61,7 @@ worse than missing documentation, so a claim you cannot point to in the code doe
 
 ## Input
 
-- The plan plus the plan-verifier report (preferred), **or** other material (spec, notes, a PR) plus the
+- The plan plus the implementer report (and the spec), **or** other material (spec, notes, a PR) plus the
   intended audience.
 
 ## Where things go

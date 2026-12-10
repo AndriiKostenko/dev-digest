@@ -17,7 +17,7 @@
     "**/*.{png,jpg,jpeg,gif,webp,ico,svg,woff,woff2,ttf,otf,pdf,zip}"
   ],
   "packageTriggers": ["**/*.{ts,tsx,js,jsx,mjs,cjs}", "**/package.json", "**/tsconfig*.json", "**/vitest.config.*"],
-  "specs": ["{server,client,reviewer-core,e2e,mcp}/specs/M*-*.md", "docs/specs/*.md"],
+  "specs": ["{server,client,reviewer-core,e2e,mcp}/specs/M*-*.md", "{server,client,reviewer-core,e2e,mcp}/specs/SPEC-*.md", "docs/specs/*.md"],
   "schemaFiles": ["server/src/db/schema.ts", "server/src/db/schema/**"],
   "skills": {
     "onion-architecture": {
@@ -89,6 +89,7 @@
     },
     "mermaid-diagram": { "review": false },
     "engineering-insights": { "review": false },
-    "pr-self-review": { "review": false }
+    "pr-self-review": { "review": false },
+    "run-plan": { "review": false }
   }
 }

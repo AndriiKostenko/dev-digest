@@ -2,7 +2,9 @@
 // PreToolUse Bash hook for the read-only reviewers (wired in their frontmatter with `--profile`).
 // Base: the planner's read-only allowlist (planner-readonly-bash.mjs). Each profile adds exact command shapes:
 //   --profile arch    architecture-reviewer: `pnpm lint:arch`, and depcruise with err/err-long/json output to stdout
-//   --profile verify  plan-verifier: arch + typecheck, test, and `vitest run` without snapshot updates or output files
+//   --profile verify  plan-verifier and correctness-reviewer: arch + typecheck, test, `vitest run` without snapshot
+//                     updates or output files, and the agents' check script `node .claude/agents/scripts/verify.mjs`
+//                     (its own flags only; it writes logs and its pass cache under <git dir>/agent-checks, never the tree)
 // Anything else is blocked with exit 2. "Read-only" means no source, baseline or snapshot writes: these commands
 // still write caches (node_modules/.vite, .tsbuildinfo), and integration tests start containers.
 import { readFileSync } from 'node:fs';
@@ -62,9 +64,25 @@ function isVitestRun(w) {
   return true;
 }
 
+const VERIFY_SCRIPT = /^(?:(?:\.\.\/)*|\/(?:[\w.@-]+\/)*)\.claude\/agents\/scripts\/verify\.mjs$/;
+const VERIFY_PACKAGES = new Set(['server', 'client', 'reviewer-core', 'mcp', 'e2e']);
+const VERIFY_FLAGS = new Set(['--related', '--files', '--full', '--it', '--no-typecheck', '--no-lint', '--no-cache']);
+/** `node <…/>.claude/agents/scripts/verify.mjs <package> [its flags] [file paths]`. */
+export function isVerifyScript(w) {
+  if (w[0] !== 'node' || !VERIFY_SCRIPT.test(w[1] ?? '') || !VERIFY_PACKAGES.has(w[2])) return false;
+  for (let i = 3; i < w.length; i++) {
+    const a = w[i];
+    if (VERIFY_FLAGS.has(a)) continue;
+    if (a === '--repeat' && /^[1-5]$/.test(w[i + 1] ?? '')) { i++; continue; }
+    if (a.startsWith('-')) return false;
+    if (!/^[\w./@[\]()-]+$/.test(a)) return false; // a plain path: no globs or shell-special characters
+  }
+  return true;
+}
+
 export const PROFILES = {
   arch: [isLintArch, isDepcruise],
-  verify: [isLintArch, isDepcruise, isTypecheck, isTest, isVitestRun],
+  verify: [isLintArch, isDepcruise, isTypecheck, isTest, isVitestRun, isVerifyScript],
 };
 
 /** @returns {string|null} reason to block, or null to allow */
@@ -92,7 +110,7 @@ function main() {
   if (!reason) process.exit(0);
   const extra =
     profile === 'verify'
-      ? '`pnpm lint:arch`, `pnpm exec depcruise src …` (stdout only), `pnpm|npm typecheck`, `pnpm|npm test`, `pnpm exec vitest run <files>` (no -u, --outputFile, --coverage, watch)'
+      ? '`node .claude/agents/scripts/verify.mjs <package> [--related <files> | --files <files> | --full] [--it]` (preferred: one call, cached), `pnpm lint:arch`, `pnpm exec depcruise src …` (stdout only), `pnpm|npm typecheck`, `pnpm|npm test`, `pnpm exec vitest run <files>` (no -u, --outputFile, --coverage, watch)'
       : '`pnpm lint:arch`, `pnpm exec depcruise src --config .dependency-cruiser.cjs [--no-ignore-known] --output-type err|err-long|json`';
   process.stderr.write(
     `Blocked: reviewers are read-only (${reason}).\n` +

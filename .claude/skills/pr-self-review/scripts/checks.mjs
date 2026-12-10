@@ -2,7 +2,10 @@
 // Step 2 of /pr-self-review: deterministic checks, no LLM. Reads run/plan.json, writes run/checks.json.
 // Typecheck/test failures set `failFast`, and the skill stops before spending tokens on reviewers.
 //
-// Usage: node checks.mjs [--no-tests]
+// typecheck, test and lint:arch passes are reused from the shared pass cache (lib/check-cache.mjs) when the
+// package's inputs are byte-identical to a cached green run; --no-cache always runs them.
+//
+// Usage: node checks.mjs [--no-tests] [--no-cache]
 import { spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -12,6 +15,7 @@ import { git, repoRoot, stateDirFor } from './lib/git.mjs';
 import { matchAny } from './lib/glob.mjs';
 import { takeSnapshot } from './lib/snapshot.mjs';
 import { paths, readJson, writeJson, loadRouting, parseArgs } from './lib/state.mjs';
+import { openCache } from './lib/check-cache.mjs';
 
 const MINUTE = 60_000;
 
@@ -49,7 +53,10 @@ function packageInfo(root, mod) {
   return { dir, pm, scripts: pkg.scripts ?? {}, hasDeps: existsSync(join(dir, 'node_modules')) };
 }
 
-function scriptCheck({ root, mod, script, kind, runner, timeout, waivable, findings, checks }) {
+/** Name of a package script's result in the shared pass cache (lib/check-cache.mjs); `test` is the whole suite. */
+const CACHE_CHECK = { typecheck: 'typecheck', test: 'test:full', 'lint:arch': 'lint:arch' };
+
+function scriptCheck({ root, mod, script, kind, runner, timeout, waivable, findings, checks, cache }) {
   const info = packageInfo(root, mod);
   const id = `${mod}:${script}`;
   if (!info || !info.scripts[script]) {
@@ -66,8 +73,15 @@ function scriptCheck({ root, mod, script, kind, runner, timeout, waivable, findi
     );
     return;
   }
+  // A pass for byte-identical package inputs (from an agent's verify run or an earlier gate run) is reused.
+  const hit = cache?.get(mod, CACHE_CHECK[script]);
+  if (hit) {
+    checks.push({ id, package: mod, kind, command: display, status: 'pass', cached: true, detail: `cached pass from ${new Date(hit.at).toISOString()}` });
+    return;
+  }
   const r = runner(command[0], command[1], { cwd: info.dir, timeout });
   const status = r.code === 0 ? 'pass' : r.timedOut || r.spawnError ? 'error' : 'fail';
+  if (status === 'pass') cache?.put(mod, CACHE_CHECK[script], '', { summary: `${display} (pr-self-review)` });
   checks.push({ id, package: mod, kind, command: display, status, durationMs: r.durationMs, outputTail: status === 'pass' ? undefined : tail(r.output) });
   if (status !== 'pass') {
     findings.push(
@@ -278,7 +292,8 @@ export function migrationCheck(root, runner, { timeout = 2 * MINUTE } = {}) {
 
 // --- orchestration --------------------------------------------------------------------------------
 
-export function runChecks({ plan, routing, runner = defaultRunner, tests = true }) {
+/** @param cache pass cache from lib/check-cache.mjs `openCache`, or null to always run (tests inject runners). */
+export function runChecks({ plan, routing, runner = defaultRunner, tests = true, cache = null }) {
   const root = plan.repoRoot;
   const checks = [];
   const findings = [];
@@ -288,9 +303,9 @@ export function runChecks({ plan, routing, runner = defaultRunner, tests = true 
   if (snap.diffHash !== plan.diffHash) warnings.push('files changed since collect.mjs ran; rerun /pr-self-review for an exact result');
 
   for (const mod of plan.packages) {
-    scriptCheck({ root, mod, script: 'typecheck', kind: 'typecheck', runner, timeout: 5 * MINUTE, waivable: false, findings, checks });
-    if (tests) scriptCheck({ root, mod, script: 'test', kind: 'test', runner, timeout: 10 * MINUTE, waivable: false, findings, checks });
-    if (mod === 'server') scriptCheck({ root, mod, script: 'lint:arch', kind: 'lint:arch', runner, timeout: 3 * MINUTE, waivable: true, findings, checks });
+    scriptCheck({ root, mod, script: 'typecheck', kind: 'typecheck', runner, timeout: 5 * MINUTE, waivable: false, findings, checks, cache });
+    if (tests) scriptCheck({ root, mod, script: 'test', kind: 'test', runner, timeout: 10 * MINUTE, waivable: false, findings, checks, cache });
+    if (mod === 'server') scriptCheck({ root, mod, script: 'lint:arch', kind: 'lint:arch', runner, timeout: 3 * MINUTE, waivable: true, findings, checks, cache });
   }
 
   if (plan.packages.includes('server') || plan.files.some((f) => f.path === BASELINE)) {
@@ -354,13 +369,14 @@ export function formatChecks(res) {
 }
 
 function main() {
-  const args = parseArgs(process.argv.slice(2), ['no-tests']);
+  const args = parseArgs(process.argv.slice(2), ['no-tests', 'no-cache']);
   try {
     const root = repoRoot();
     const P = paths(stateDirFor(root));
     const plan = readJson(P.plan);
     if (!plan) throw new Error('no run/plan.json: run collect.mjs first');
-    const res = runChecks({ plan, routing: loadRouting().config, tests: !args['no-tests'] });
+    const cache = args['no-cache'] ? null : openCache(root);
+    const res = runChecks({ plan, routing: loadRouting().config, tests: !args['no-tests'], cache });
     writeJson(P.checks, res);
     console.log(formatChecks(res));
   } catch (err) {

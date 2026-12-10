@@ -3,7 +3,7 @@ name: architecture-reviewer
 description: Read-only architecture reviewer for DevDigest. Use after implementation and before /pr-self-review, to check that changed files in server/ and client/ respect the onion rings and the client structure rules. Runs pnpm lint:arch first, then judges only what the rules can't express, and returns findings with path:line evidence. Never edits files and never reviews style, security or correctness.
 tools: Read, Grep, Glob, Bash
 skills: onion-architecture, frontend-ui-architecture
-model: opus
+model: sonnet
 maxTurns: 40
 hooks:
   PreToolUse:

@@ -19,7 +19,11 @@ Zod 3.25 (mcp/: Zod 4, required by MCP SDK v2) · Vitest 2.1 · Postgres 16 + pg
 ## Commands
 - Run everything: `./scripts/dev.sh` (flags: `--no-seed --no-client --db-only`)
 - Per package, from inside its folder: `typecheck`, `test`
+- Agents check a package with one call: `node .claude/agents/scripts/verify.mjs <pkg> [--related <files> | --full] [--it]`
+  (compact output, passes cached by tree hash; see [.claude/agents/README.md](.claude/agents/README.md))
 - Test strategy and CI matrix: [TESTING.md](TESTING.md)
+- Feature: spec-creator → you approve the spec → implementation-planner → you answer its questions →
+  `/run-plan [plan file]` (batches → review loop with fixes → docs → final verification → PR gate)
 - Before opening a PR: `/pr-self-review full` (hook-enforced: `gh pr create`/`merge` need a fresh PASS). Dry run: `/pr-self-review --plan`
 
 ## Conventions
@@ -34,7 +38,7 @@ Zod 3.25 (mcp/: Zod 4, required by MCP SDK v2) · Vitest 2.1 · Postgres 16 + pg
 - Never `docker compose down -v`: it deletes the dev DB volume with all imported repos.
 
 ## Where to look (linked, not loaded — open only when relevant)
-- Feature work → `<module>/specs/` first.
+- Feature work → `<module>/specs/` first; features spanning modules → `docs/specs/`.
 - Deeper docs → `<module>/docs/` · [docs/](docs/) · agent prompts: [docs/agent-prompts/](docs/agent-prompts/)
 - Known pitfalls → `<module>/INSIGHTS.md` · [INSIGHTS.md](INSIGHTS.md)
 - After the user's first prompt and before any work, identify the module and read its INSIGHTS.md (root INSIGHTS.md for cross-module topics); name the 2–3 relevant entries.
