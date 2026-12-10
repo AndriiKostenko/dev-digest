@@ -136,8 +136,9 @@ describe('stdio entry (dist/index.js)', () => {
       ['get_blast_radius', 'get_conventions', 'get_findings', 'list_agents', 'run_agent_on_pr'].sort(),
     );
 
-    const stub = await proc.callTool('get_blast_radius', { repo: 'acme/web', pr: 1 });
-    expect(stub.isError).toBe(true);
+    // The API is down, so even the real blast tool answers isError (E1).
+    const blast = await proc.callTool('get_blast_radius', { repo: 'acme/web', pr: 1 });
+    expect(blast.isError).toBe(true);
 
     // E1: the API is not running → the error names the command that starts it.
     const agents = await proc.callTool('list_agents', {});

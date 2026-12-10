@@ -47,6 +47,6 @@ export function createServer({ api, config, clock = systemClock }: CreateServerD
   registerRunAgentOnPr(server, deps);
   registerGetFindings(server, deps);
   registerGetConventions(server, deps);
-  registerGetBlastRadius(server);
+  registerGetBlastRadius(server, deps);
   return server;
 }

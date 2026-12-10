@@ -1,16 +1,33 @@
 {
+  "sectionLabel": "Blast radius",
+  "summaryLabel": "Blast radius summary",
+  "loadError": "Couldn't load the blast radius.",
   "stat": {
-    "symbols": "symbols",
-    "callers": "callers",
-    "endpoints": "endpoints",
-    "crons": "cron/jobs"
+    "symbols": "{count, plural, one {symbol} other {symbols}}",
+    "callers": "{count, plural, one {caller} other {callers}}",
+    "endpoints": "{count, plural, one {endpoint} other {endpoints}}",
+    "crons": "{count, plural, one {cron} other {crons}}"
   },
   "view": {
     "tree": "tree",
     "graph": "graph"
   },
-  "callerCount": "{count} callers",
+  "callerCount": "{count, plural, one {# caller} other {# callers}}",
   "noDownstream": "{count} changed symbol(s), no downstream callers found.",
+  "degraded": {
+    "title": "Index incomplete",
+    "reason": {
+      "flag_off": "Repo intelligence is turned off, so callers come from a text search and may be incomplete.",
+      "index_failed": "The repo index failed to build, so callers may be missing.",
+      "index_partial": "The repo index is only partly built, so some callers may be missing.",
+      "repo_too_large": "The repo is too large to index fully, so some callers may be missing.",
+      "no_data": "The repo has no index yet, so callers come from a text search and endpoints can't be attributed."
+    }
+  },
+  "expand": "Expand {symbol}",
+  "collapse": "Collapse {symbol}",
+  "endpoints": "Endpoints",
+  "crons": "Cron jobs",
   "graph": {
     "empty": "No downstream callers to graph.",
     "ariaLabel": "Blast radius graph"

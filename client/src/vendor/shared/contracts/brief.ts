@@ -78,10 +78,17 @@ export const DownstreamImpact = z.object({
 });
 export type DownstreamImpact = z.infer<typeof DownstreamImpact>;
 
+/** Why a blast radius is incomplete (mirrors the repo-intel facade's degraded reasons). */
+export const BlastDegradedReason = z.enum(['flag_off', 'index_failed', 'index_partial', 'repo_too_large', 'no_data']);
+export type BlastDegradedReason = z.infer<typeof BlastDegradedReason>;
+
 export const BlastRadius = z.object({
   changed_symbols: z.array(ChangedSymbol),
   downstream: z.array(DownstreamImpact),
   summary: z.string(),
+  /** True when the repo index is incomplete; the map may miss callers. */
+  degraded: z.boolean(),
+  degraded_reason: BlastDegradedReason.nullable(),
 });
 export type BlastRadius = z.infer<typeof BlastRadius>;
 

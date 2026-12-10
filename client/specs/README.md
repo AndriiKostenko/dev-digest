@@ -2,3 +2,7 @@
 
 Written specifications for this module (one file per feature or milestone, e.g. `M1-run-cost-badge.md`).
 Read the relevant spec before implementing a feature; update it when behavior changes.
+
+## Cross-module specs
+- Blast Radius (Overview tab card `BlastRadiusCard`, hook `useBlastRadius`):
+  [server/specs/M4-blast-radius.md](../../server/specs/M4-blast-radius.md) steps C1–C4.
