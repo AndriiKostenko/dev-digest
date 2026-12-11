@@ -75,6 +75,9 @@ flowchart TB
     agents["agents<br/>/agents · /agents/:id · /agents/:id/skills"]
     skills["skills<br/>/skills · /skills/:id/versions · /skills/import/preview"]
   end
+  subgraph Context["Project context"]
+    projectContext["project-context<br/>/repos/:id/context(/file) · /context/usage<br/>/agents/:id/context · /skills/:id/context"]
+  end
   subgraph Intel["Repo intelligence"]
     repoIntel["repo-intel<br/>/repos/:id/index-state · /resync"]
   end
@@ -106,6 +109,12 @@ Endpoints the `mcp/` adapter relies on:
   sync. It answers 404 when the repo or the PR is not imported
   (`src/modules/pulls/service.ts:17-19`; route `src/modules/pulls/routes.ts:43`).
 
+Project Context routes (`src/modules/project-context/routes.ts`): `GET /repos/:id/context` lists the
+Markdown documents in the repo clone (409 `clone_not_ready` without a clone),
+`GET /repos/:id/context/file?path=` returns one with its content, `GET /context/usage?path=` counts the
+agents using a path, and `GET|PUT /agents/:id/context` and `GET|PUT /skills/:id/context` read and replace
+the ordered attached paths. Details: [docs/project-context.md](docs/project-context.md).
+
 The `pulls` module is split into rings: `ports.ts` (`PullsRepository` interface),
 `service.ts` (`PullsService`), `repository.ts` (Drizzle implementation) and
 `module.ts` (`makePullsModule`, the only file that picks implementations).
@@ -123,6 +132,7 @@ The `pulls` module is split into rings: `ports.ts` (`PullsRepository` interface)
 | `GITHUB_TOKEN` | — | optional; PAT with repo scope (`GITHUB_PAT` accepted as a fallback) |
 | `EMBEDDINGS_ENABLED` | `false` | memory/RAG embeddings (OpenAI); off → **zero** OpenAI calls |
 | `REPO_INTEL_ENABLED` | `true` | repo skeleton + callers in the prompt; `false` → ripgrep-only |
+| `PROJECT_CONTEXT_GLOBS` | `**/{specs,docs,insights}/**/*.md` | comma-separated globs of the repo documents Project Context lists |
 | `DEVDIGEST_CLONE_DIR` | `./clones` | imported-repo checkouts (git-ignored) |
 | `LOG_LEVEL` | `info` (`silent` in test) | pino level |
 | `NODE_ENV` | `development` | `test` → silent logs + global rate-limit disabled |

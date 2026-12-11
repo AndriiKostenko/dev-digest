@@ -3,9 +3,10 @@
 "use client";
 
 import React from "react";
+import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { Badge } from "@devdigest/ui";
-import type { RunTrace, FindingRecord } from "@devdigest/shared";
+import type { RunTrace, FindingRecord, ProjectContextEntry } from "@devdigest/shared";
 import { formatCost } from "@/lib/format-cost";
 import { PROMPT_COLORS } from "../../constants";
 import { formatSeconds, formatTokens } from "../../helpers";
@@ -17,7 +18,40 @@ import { FindingsSection } from "../FindingsSection";
 import { SkillsUsed } from "../SkillsUsed";
 import { Row, Stat } from "../atoms";
 
-export function TraceBody({ trace, findings }: { trace: RunTrace; findings: FindingRecord[] }) {
+/** Badge tone per project-context document status (design-system CSS vars). */
+const SPEC_STATUS_TONE: Record<ProjectContextEntry["status"], { color: string; bg: string }> = {
+  read: { color: "var(--ok)", bg: "var(--ok-bg)" },
+  missing: { color: "var(--crit)", bg: "var(--crit-bg)" },
+  cut: { color: "var(--warn)", bg: "var(--warn-bg)" },
+};
+
+/** Link to the repo's Project Context preview for one document path. */
+const contextHref = (repoId: string, path: string) =>
+  `/repos/${encodeURIComponent(repoId)}/context?path=${encodeURIComponent(path)}`;
+
+/** One "Specs read" path: a link to the preview when the run's repo is known, else plain text. */
+function SpecPath({ path, repoId }: { path: string; repoId?: string | null }) {
+  return repoId ? (
+    <Link href={contextHref(repoId, path)} className="mono" style={s.spec}>
+      {path}
+    </Link>
+  ) : (
+    <span className="mono" style={s.spec}>
+      {path}
+    </span>
+  );
+}
+
+export function TraceBody({
+  trace,
+  findings,
+  repoId,
+}: {
+  trace: RunTrace;
+  findings: FindingRecord[];
+  /** The run's repo; when set, "Specs read" paths link to its Project Context page. */
+  repoId?: string | null;
+}) {
   const t = useTranslations("runs");
   const stats = trace.stats;
   const assembly = trace.prompt_assembly;
@@ -26,6 +60,13 @@ export function TraceBody({ trace, findings }: { trace: RunTrace; findings: Find
     assembly.skills_tokens != null
       ? `${t("trace.prompt.skills")} · ${t("trace.prompt.skillsTokens", { count: assembly.skills_tokens })}`
       : t("trace.prompt.skills");
+  // "Project context — attached specs (untrusted) · N tokens"; older traces have no specs_tokens.
+  const specsLabel =
+    assembly.specs_tokens != null
+      ? `${t("trace.prompt.specs")} · ${t("trace.config.specTokens", { count: assembly.specs_tokens })}`
+      : t("trace.prompt.specs");
+  // Older traces have no project_context: fall back to the plain specs_read paths.
+  const projectContext = trace.project_context ?? [];
   return (
     <>
       <TraceSection icon="Settings" title={t("trace.configuration")}>
@@ -45,14 +86,20 @@ export function TraceBody({ trace, findings }: { trace: RunTrace; findings: Find
           </Row>
           <Row label={t("trace.config.specsRead")}>
             <div style={s.specsWrap}>
-              {trace.specs_read.length === 0 ? (
-                <span style={s.specsNone}>{t("trace.config.none")}</span>
-              ) : (
-                trace.specs_read.map((sp, i) => (
-                  <span key={i} className="mono" style={s.spec}>
-                    {sp}
+              {projectContext.length > 0 ? (
+                projectContext.map((doc) => (
+                  <span key={doc.path} style={s.specsWrap}>
+                    <SpecPath path={doc.path} repoId={repoId} />
+                    <span style={s.spec}>{t("trace.config.specTokens", { count: doc.tokens })}</span>
+                    <Badge color={SPEC_STATUS_TONE[doc.status].color} bg={SPEC_STATUS_TONE[doc.status].bg}>
+                      {t(`trace.config.specStatus.${doc.status}`)}
+                    </Badge>
                   </span>
                 ))
+              ) : trace.specs_read.length === 0 ? (
+                <span style={s.specsNone}>{t("trace.config.none")}</span>
+              ) : (
+                trace.specs_read.map((sp) => <SpecPath key={sp} path={sp} repoId={repoId} />)
               )}
             </div>
           </Row>
@@ -93,7 +140,7 @@ export function TraceBody({ trace, findings }: { trace: RunTrace; findings: Find
           <PromptBlock label={t("trace.prompt.repoMap")} text={trace.prompt_assembly.repo_map} color={PROMPT_COLORS.repoMap} />
         )}
         {trace.prompt_assembly.specs != null && (
-          <PromptBlock label={t("trace.prompt.specs")} text={trace.prompt_assembly.specs} color={PROMPT_COLORS.specs} />
+          <PromptBlock label={specsLabel} text={trace.prompt_assembly.specs} color={PROMPT_COLORS.specs} />
         )}
         {trace.prompt_assembly.callers != null && (
           <PromptBlock label={t("trace.prompt.callers")} text={trace.prompt_assembly.callers} color={PROMPT_COLORS.callers} />

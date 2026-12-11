@@ -12,11 +12,15 @@ vi.mock("@/components/app-shell", () => ({
   AppShell: ({ children }: { children: React.ReactNode }) => <>{children}</>,
 }));
 
+const push = vi.fn();
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push }) }));
+
 import { SkillsListView } from "./SkillsListView";
 
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  push.mockReset();
 });
 
 const skill = (over: Partial<Skill>): Skill => ({
@@ -91,9 +95,12 @@ describe("SkillsListView", () => {
     expect(within(drawer).getByText("Version history")).toBeInTheDocument();
     expect(within(drawer).getByRole("heading", { name: "Branch coverage" })).toBeInTheDocument();
     expect(await within(drawer).findByText(/Nov 1, 2026/)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    expect(push).toHaveBeenCalledWith("/skills/s1?tab=config");
   });
 
-  it("creates a skill from the Add Skill menu", async () => {
+  it("creates a skill from the Add Skill menu and opens its Context tab", async () => {
     const created = skill({ id: "s3", name: "flaky-tests", description: "Flag sleeps in tests.", body: "No sleep." });
     const api = mockFetch({
       "GET /skills": () => ({ body: SKILLS }),
@@ -104,6 +111,9 @@ describe("SkillsListView", () => {
     fireEvent.click(await screen.findByText("Add Skill"));
     fireEvent.click(screen.getByText("Create skill"));
 
+    // Create-only: no Config/Context tabs in the modal (`Tabs` renders plain buttons).
+    expect(screen.queryByRole("button", { name: "Context" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Config" })).not.toBeInTheDocument();
     const editor = screen.getByTestId("skill-editor");
     const save = screen.getByRole("button", { name: "Create skill" });
     expect(save).toBeDisabled();
@@ -122,5 +132,25 @@ describe("SkillsListView", () => {
       ]),
     );
     expect(await screen.findByText('Skill "flaky-tests" created.')).toBeInTheDocument();
+    expect(push).toHaveBeenCalledWith("/skills/s3?tab=context");
+  });
+
+  it("keeps the modal open with the error and does not navigate when create fails", async () => {
+    mockFetch({
+      "GET /skills": () => ({ body: SKILLS }),
+      "POST /skills": () => ({ status: 500, body: { error: { message: "Create failed" } } }),
+    });
+    renderView();
+    fireEvent.click(await screen.findByText("Add Skill"));
+    fireEvent.click(screen.getByText("Create skill"));
+    const editor = screen.getByTestId("skill-editor");
+    fireEvent.change(within(editor).getByLabelText("Name"), { target: { value: "flaky-tests" } });
+    fireEvent.change(within(editor).getByLabelText("Description"), { target: { value: "Flag sleeps in tests." } });
+    fireEvent.change(within(editor).getByPlaceholderText(/# Rule/), { target: { value: "No sleep." } });
+    fireEvent.click(screen.getByRole("button", { name: "Create skill" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Create failed");
+    expect(screen.getByTestId("skill-editor")).toBeInTheDocument();
+    expect(push).not.toHaveBeenCalled();
   });
 });

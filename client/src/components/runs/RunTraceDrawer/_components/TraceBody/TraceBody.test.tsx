@@ -29,14 +29,59 @@ const TRACE: RunTrace = {
   log: [],
 };
 
-function renderBody(trace: RunTrace) {
+function renderBody(trace: RunTrace, repoId?: string | null) {
   render(
     <NextIntlClientProvider locale="en" messages={{ runs: messages }}>
-      <TraceBody trace={trace} findings={[]} />
+      <TraceBody trace={trace} findings={[]} repoId={repoId} />
     </NextIntlClientProvider>,
   );
   fireEvent.click(screen.getByText("Prompt assembly")); // collapsed by default
 }
+
+const SPECS_TEXT = "## Project context\n<doc path=\"docs/arch.md\">api/ must not import db/</doc>";
+const CONTEXT_TRACE: RunTrace = {
+  ...TRACE,
+  prompt_assembly: { ...TRACE.prompt_assembly, specs: SPECS_TEXT, specs_tokens: 1500 },
+  specs_read: ["docs/arch.md", "docs/old.md", "docs/long.md"],
+  project_context: [
+    { path: "docs/arch.md", tokens: 1200, status: "read" },
+    { path: "docs/old.md", tokens: 0, status: "missing" },
+    { path: "docs/long.md", tokens: 300, status: "cut" },
+  ],
+};
+
+describe("TraceBody — project context", () => {
+  it("lists each spec with tokens and status, linking to the repo's Project Context preview", () => {
+    renderBody(CONTEXT_TRACE, "repo-1");
+    const arch = screen.getByRole("link", { name: "docs/arch.md" });
+    expect(arch).toHaveAttribute("href", "/repos/repo-1/context?path=docs%2Farch.md");
+    expect(arch.parentElement).toHaveTextContent("docs/arch.md1,200 tokensread");
+    expect(screen.getByRole("link", { name: "docs/old.md" }).parentElement).toHaveTextContent(
+      "docs/old.md0 tokensmissing",
+    );
+    expect(screen.getByRole("link", { name: "docs/long.md" }).parentElement).toHaveTextContent(
+      "docs/long.md300 tokenscut",
+    );
+  });
+
+  it("shows the attached-specs block collapsed with its token total, and expands to the full text", () => {
+    renderBody(CONTEXT_TRACE, "repo-1");
+    const label = screen.getByText("Project context — attached specs (untrusted) · 1,500 tokens");
+    expect(screen.queryByText(/api\/ must not import db\//)).not.toBeInTheDocument();
+    fireEvent.click(label);
+    expect(screen.getByText((_, el) => el?.tagName === "PRE" && el.textContent === SPECS_TEXT)).toBeInTheDocument();
+  });
+
+  it("falls back to specs_read for traces without project_context and shows plain paths without a repo", () => {
+    const { project_context: _pc, ...old } = CONTEXT_TRACE;
+    const { specs_tokens: _st, ...oldAssembly } = old.prompt_assembly;
+    renderBody({ ...old, prompt_assembly: oldAssembly }, null);
+    expect(screen.getByText("docs/arch.md")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "docs/arch.md" })).not.toBeInTheDocument();
+    expect(screen.queryByText("read")).not.toBeInTheDocument();
+    expect(screen.getByText("Project context — attached specs (untrusted)")).toBeInTheDocument();
+  });
+});
 
 describe("TraceBody — skills in the prompt assembly", () => {
   it("shows the skills' token cost and each skill used, in prompt order", () => {

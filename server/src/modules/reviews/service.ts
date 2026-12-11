@@ -8,6 +8,7 @@ import { ReviewRunExecutor, type Logger } from './run-executor.js';
 import { actOnFinding as actOnFindingImpl } from './findings.js';
 import { reviewToDto } from './helpers.js';
 import { intentForReview } from '../intent/index.js';
+import { projectContextForReview } from '../project-context/index.js';
 import { latestPerAgent } from './domain.js';
 
 // Re-export DTO types + converters for backward-compatible imports from
@@ -37,7 +38,14 @@ export class ReviewService {
     this.agents = container.agentsRepo;
     // M3: intent is derived (or reused) once per run batch, before the agents.
     // Same per-app IntentService as the intent routes (shared single-flight).
-    this.executor = new ReviewRunExecutor(container, this.repo, this.agents, intentForReview(container));
+    // SPEC-01: the same per-app ProjectContextService as the routes (shared token cache).
+    this.executor = new ReviewRunExecutor(
+      container,
+      this.repo,
+      this.agents,
+      intentForReview(container),
+      projectContextForReview(container),
+    );
   }
 
   // ===========================================================================

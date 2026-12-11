@@ -1,0 +1,13 @@
+{
+  "name": "Project Context opens from the repo sidebar",
+  "description": "From the seeded repo's PR list, opens Project Context from the Workspace sidebar group and confirms the repo-scoped route (/repos/<id>/context) loads its page header with the Resync action. Exercises the new nav item and the page shell end to end. The document list itself is not asserted: in the hermetic stack the seeded repo has no clone, so the page may show the empty state, the clone-not-ready error or a list; those states are covered by the client ProjectContextView tests. Read-only: Resync is not pressed, nothing is attached, so no model call is made. Assumes a freshly-seeded DB (see e2e/README.md).",
+  "steps": [
+    { "cmd": ["open", "{BASE}/"], "label": "load the app root" },
+    { "cmd": ["wait", "--url", "/pulls"], "label": "land on the PR list" },
+    { "cmd": ["wait", "--text", "Add rate limiting to public API endpoints"], "label": "seeded repo is active" },
+    { "cmd": ["find", "role", "link", "click", "--name", "Project Context"], "label": "open Project Context from the sidebar" },
+    { "cmd": ["wait", "--url", "/context"], "label": "project context route reached" },
+    { "cmd": ["wait", "--load", "networkidle"], "label": "document list fetch settles" },
+    { "cmd": ["wait", "--text", "Resync"], "label": "page header with the Resync action renders" }
+  ]
+}

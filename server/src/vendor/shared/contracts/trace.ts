@@ -58,6 +58,8 @@ export const PromptAssembly = z.object({
   skills_used: z.array(SkillUsed).nullish(),
   memory: z.string().nullish(),
   specs: z.string().nullish(),
+  /** Tokens the `## Project context` section adds to the prompt. */
+  specs_tokens: z.number().int().nullish(),
   /** Callers-of-changed-symbols digest (T1.3); null when absent. */
   callers: z.string().nullish(),
   /** Repo skeleton / map (T3); null when absent. Enables per-slot token
@@ -148,6 +150,14 @@ export const RunStats = z.object({
 });
 export type RunStats = z.infer<typeof RunStats>;
 
+/** One attached project-context document and what the run did with it. */
+export const ProjectContextEntry = z.object({
+  path: z.string(),
+  tokens: z.number().int(),
+  status: z.enum(['read', 'missing', 'cut']),
+});
+export type ProjectContextEntry = z.infer<typeof ProjectContextEntry>;
+
 /** The single-document trace stored in `run_traces.trace`. */
 export const RunTrace = z.object({
   config: z.object({
@@ -164,6 +174,8 @@ export const RunTrace = z.object({
   raw_output: z.string(),
   memory_pulled: z.array(MemoryPulled),
   specs_read: z.array(z.string()),
+  /** Attached project-context documents in order; absent on runs without attachments and older traces. */
+  project_context: z.array(ProjectContextEntry).nullish(),
   log: z.array(RunLogLine),
   /** Intent section; absent on runs without intent and on traces stored before M3. */
   intent: RunTraceIntent.nullish(),

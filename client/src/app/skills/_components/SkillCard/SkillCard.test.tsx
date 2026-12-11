@@ -2,7 +2,7 @@ import { describe, it, expect, afterEach, vi } from "vitest";
 import { render, screen, cleanup, fireEvent } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
 import type { Skill } from "@devdigest/shared";
-import messages from "../../../../../../../messages/en/skills.json";
+import messages from "../../../../../messages/en/skills.json";
 import { SkillCard } from "./SkillCard";
 
 afterEach(cleanup);
@@ -42,7 +42,7 @@ describe("SkillCard", () => {
 
   it("opens the preview on click and on Enter", () => {
     const { onOpen } = renderCard();
-    const card = screen.getByTestId("skill-card");
+    const card = screen.getByRole("button", { name: /^test-branch-coverage/ });
     fireEvent.click(card);
     fireEvent.keyDown(card, { key: "Enter" });
     expect(onOpen).toHaveBeenCalledTimes(2);

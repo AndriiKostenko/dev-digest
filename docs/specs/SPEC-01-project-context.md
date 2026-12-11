@@ -106,6 +106,7 @@ Attachment (agent and skill editors)
   handle, checkbox, path, type badge and Preview button, and a "<n> of <m> attached" count. [Verify: unit]
 - **AC-26** The skill editor shall have a Context tab titled "Project context to use" with the same list, an
   "<n> attached" count and the line "Any agent using this skill inherits these documents." [Verify: unit]
+  - Replaced by SPEC-02 (docs/specs/SPEC-02-skill-editor-panel.md).
 - **AC-27** WHEN the user toggles a document's checkbox in either Context tab, the client shall save the new
   attachment list through the API. [Verify: unit]
 - **AC-28** IF saving an attachment list fails, THEN the Context tab shall restore the previous state and show an

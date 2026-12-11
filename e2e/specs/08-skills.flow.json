@@ -1,6 +1,6 @@
 {
   "name": "Skills page lists seeded skills and Test Quality Reviewer shows its linked skills",
-  "description": "Loads /skills and confirms a seeded skill (test-branch-coverage) renders as a SkillCard; clicking it opens the preview drawer (Version history). Then opens the seeded Test Quality Reviewer agent, switches to its Skills tab and confirms the three seeded linked skills are listed (test-branch-coverage, test-corner-cases, mocking-discipline). Exercises the Skills Lab route, the skills API and the agent editor's SkillsTab. Read-only: nothing is toggled, attached or reordered, and no model call is made. Assumes a freshly-seeded DB (see e2e/README.md).",
+  "description": "Loads /skills and confirms a seeded skill (test-branch-coverage) renders as a SkillCard; clicking it opens the preview drawer (Version history); its Edit button opens the /skills/<id> editor panel on the Config tab (Save skill), and the Context tab shows the skill's project context section (Project context to use). Then opens the seeded Test Quality Reviewer agent, switches to its Skills tab and confirms the three seeded linked skills are listed (test-branch-coverage, test-corner-cases, mocking-discipline). Exercises the Skills Lab route, the skills API and the agent editor's SkillsTab. Read-only: nothing is saved, toggled, attached or reordered, and no model call is made. Assumes a freshly-seeded DB (see e2e/README.md).",
   "steps": [
     { "cmd": ["open", "{BASE}/skills"], "label": "load the skills page" },
     { "cmd": ["wait", "--url", "/skills"], "label": "skills route reached" },
@@ -8,6 +8,13 @@
     { "cmd": ["wait", "--text", "test-branch-coverage"], "label": "seeded skill card is visible" },
     { "cmd": ["find", "text", "test-branch-coverage", "click"], "label": "open the skill preview" },
     { "cmd": ["wait", "--text", "Version history"], "label": "preview drawer renders" },
+    { "cmd": ["find", "role", "button", "click", "--name", "Edit", "--exact"], "label": "open the skill editor panel from the drawer" },
+    { "cmd": ["wait", "--url", "/skills/"], "label": "skill editor route reached" },
+    { "cmd": ["wait", "--url", "tab=config"], "label": "config tab is active in the URL" },
+    { "cmd": ["wait", "--text", "Save skill"], "label": "config tab renders its save button" },
+    { "cmd": ["find", "role", "button", "click", "--name", "Context", "--exact"], "label": "switch to the Context tab" },
+    { "cmd": ["wait", "--url", "tab=context"], "label": "context tab is active in the URL" },
+    { "cmd": ["wait", "--text", "Project context to use"], "label": "context tab renders its section title" },
     { "cmd": ["open", "{BASE}/agents"], "label": "load the agents page" },
     { "cmd": ["wait", "--load", "networkidle"], "label": "agents fetch settles" },
     { "cmd": ["find", "text", "Test Quality Reviewer", "click"], "label": "open the Test Quality Reviewer agent" },

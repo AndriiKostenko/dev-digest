@@ -1,5 +1,6 @@
-/* SkillCard — one skill in the Skills grid: name, type, description, global enabled
-   switch. A click (or Enter/Space) opens the preview drawer. */
+/* SkillCard — one skill card: name, type, description, global enabled switch. Used by the Skills
+   grid (/skills, opens the preview drawer) and the editor's skill list (/skills/[id]).
+   A click (or Enter/Space) calls `onOpen`. */
 "use client";
 
 import React from "react";

@@ -1,29 +1,29 @@
 /* /skills — Skills Lab list (M3): a card grid with search, global enabled switches,
-   a side preview, and "Add Skill" → Create skill / Import from file. */
+   a side preview, and "Add Skill" → Create skill / Import from file. Edit in the preview and a
+   new skill open the /skills/[id] editor panel (SPEC-02). */
 "use client";
 
 import React from "react";
+import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { Button, Dropdown, EmptyState, ErrorState, Icon, Skeleton } from "@devdigest/ui";
-import type { Skill } from "@devdigest/shared";
 import { AppShell } from "@/components/app-shell";
 import { useSkills, useUpdateSkill } from "@/lib/hooks/skills";
+import { SkillCard } from "@/app/skills/_components/SkillCard";
 import { ImportSkillModal } from "./_components/ImportSkillModal";
-import { SkillCard } from "./_components/SkillCard";
 import { SkillEditorModal } from "./_components/SkillEditorModal";
 import { SkillPreviewDrawer } from "./_components/SkillPreviewDrawer";
 import { filterSkills } from "./helpers";
 import { s } from "./styles";
 
-type Editor = { mode: "create" } | { mode: "edit"; skill: Skill } | null;
-
 export function SkillsListView() {
   const t = useTranslations("skills");
+  const router = useRouter();
   const { data: skills, isLoading, isError, refetch } = useSkills();
   const update = useUpdateSkill();
   const [search, setSearch] = React.useState("");
   const [previewId, setPreviewId] = React.useState<string | null>(null);
-  const [editor, setEditor] = React.useState<Editor>(null);
+  const [creating, setCreating] = React.useState(false);
   const [importing, setImporting] = React.useState(false);
 
   const all = skills ?? [];
@@ -31,23 +31,22 @@ export function SkillsListView() {
   // Read the previewed skill from the list so edits and toggles show at once.
   const previewed = previewId ? all.find((sk) => sk.id === previewId) : undefined;
 
-  const openCreate = () => setEditor({ mode: "create" });
+  const openCreate = () => setCreating(true);
 
   return (
     <AppShell crumb={[{ label: t("page.crumbLab") }, { label: t("page.crumbSkills") }]}>
-      {editor && (
+      {creating && (
         <SkillEditorModal
-          skill={editor.mode === "edit" ? editor.skill : undefined}
-          onClose={() => setEditor(null)}
-          onSaved={(sk) => setPreviewId(sk.id)}
+          onClose={() => setCreating(false)}
+          onSaved={(sk) => router.push(`/skills/${sk.id}?tab=context`)}
         />
       )}
       {importing && <ImportSkillModal onClose={() => setImporting(false)} onSaved={(sk) => setPreviewId(sk.id)} />}
-      {previewed && !editor && (
+      {previewed && !creating && (
         <SkillPreviewDrawer
           skill={previewed}
           onClose={() => setPreviewId(null)}
-          onEdit={() => setEditor({ mode: "edit", skill: previewed })}
+          onEdit={() => router.push(`/skills/${previewed.id}?tab=config`)}
         />
       )}
 

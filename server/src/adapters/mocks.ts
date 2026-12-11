@@ -36,6 +36,7 @@ import type {
 } from '@devdigest/shared';
 import { parseUnifiedDiff } from './git/diff-parser.js';
 import type { ArchiveEntry, ArchiveReader } from './archive/index.js';
+import type { DocumentEntry, DocumentListOptions, DocumentListing, DocumentSource } from './documents/index.js';
 
 /**
  * Deterministic MOCK adapters for tests/dev — NO real network. Each mirrors the
@@ -382,5 +383,45 @@ export class MockArchiveReader implements ArchiveReader {
     if (text === undefined) throw new Error(`MockArchiveReader: no text for ${path}`);
     if (Buffer.byteLength(text, 'utf8') > maxBytes) throw new Error(`MockArchiveReader: ${path} too large`);
     return text;
+  }
+}
+
+// ---------- Mock DocumentSource ----------
+/**
+ * In-memory clone documents keyed by root, then repo-relative path. Paths in
+ * `outside` act as symlinks that resolve out of the clone. Records reads.
+ */
+export class MockDocumentSource implements DocumentSource {
+  readonly reads: string[] = [];
+  constructor(
+    private roots: Record<string, Record<string, string>> = {},
+    private outside: Set<string> = new Set(),
+  ) {}
+  async rootExists(root: string): Promise<boolean> {
+    return root in this.roots;
+  }
+  async list(
+    root: string,
+    matches: (rel: string) => boolean,
+    opts: DocumentListOptions,
+  ): Promise<DocumentListing> {
+    const docs = this.roots[root] ?? {};
+    const paths = Object.keys(docs)
+      .filter((p) => matches(p) && !this.outside.has(p))
+      .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+    const files: DocumentEntry[] = paths.slice(0, opts.maxDocs).map((p) => {
+      const size = Buffer.byteLength(docs[p]!, 'utf8');
+      return { path: p, size, mtimeMs: 0, realPath: `${root}/${p}`, tooLarge: size > opts.maxBytes };
+    });
+    return { files, truncated: paths.length > opts.maxDocs };
+  }
+  async read(root: string, rel: string, maxBytes: number): Promise<string | null> {
+    this.reads.push(rel);
+    const text = this.roots[root]?.[rel];
+    if (text === undefined || this.outside.has(rel)) return null;
+    return Buffer.byteLength(text, 'utf8') > maxBytes ? null : text;
+  }
+  async resolvesInside(_root: string, rel: string): Promise<boolean> {
+    return !this.outside.has(rel);
   }
 }

@@ -25,6 +25,8 @@ export interface RunTraceDrawerProps {
   findings?: FindingRecord[];
   /** When true, the drawer defaults to the live log and streams SSE. */
   running?: boolean;
+  /** The run's repo; "Specs read" paths link to its Project Context page. */
+  repoId?: string | null;
   onClose: () => void;
 }
 
@@ -39,6 +41,7 @@ export default function RunTraceDrawer({
   prNumber,
   findings = [],
   running = false,
+  repoId,
   onClose,
 }: RunTraceDrawerProps) {
   const t = useTranslations("runs");
@@ -94,7 +97,7 @@ export default function RunTraceDrawer({
               {stillRunning ? t("drawer.tracePending") : t("drawer.loadingTrace")}
             </div>
           ) : trace ? (
-            <TraceBody trace={trace} findings={findings} />
+            <TraceBody trace={trace} findings={findings} repoId={repoId} />
           ) : (
             <div style={s.emptyNote}>{t("drawer.noTrace")}</div>
           )

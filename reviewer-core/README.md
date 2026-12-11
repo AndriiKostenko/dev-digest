@@ -29,8 +29,8 @@ recomputed deterministically from the **surviving** findings, not trusted from t
 model. `review/run.ts` orchestrates the run (single-pass by default).
 
 The engine also accepts optional prompt slots — `skills` (M3), `memory` (M7),
-`specs` (M5), `callers` — plus a `reduce()`/map-reduce path and a `toReview()` CI
-payload helper used from M6. Slots left out are simply omitted from the prompt.
+`specs`, `callers` — plus a map-reduce path (`reduceReviews`) and a CI payload
+helper (`toReviewPayload`). Slots left out are simply omitted from the prompt.
 
 **Skills** are the one slot that goes into the **system** message: the server passes
 one rendered block per linked and enabled skill, in the agent's order, and
@@ -40,9 +40,16 @@ guard stays last; a `</untrusted>` inside a skill is neutralised). Everything el
 In the trace, `assembly.system` is the agent prompt + guard and `assembly.skills` is
 the skills section.
 
+**Project context** is the `specs` slot: a list of `{ path, text }` documents (`ProjectContextDoc`).
+`renderProjectContext` renders them in order under `## Project context` in the user message, each
+document wrapped by `projectContextBlock` as `<untrusted source="<path>">` with `&`, `"`, `<` and `>`
+in the path escaped. No documents means no section. `assembly.specs` holds the full section, heading
+included. The slot adds no LLM call.
+
 ## Public API
 
-Exported from `src/index.ts`: `assemblePrompt` / `wrapUntrusted` (prompt),
+Exported from `src/index.ts`: `assemblePrompt` / `wrapUntrusted` / `projectContextBlock` /
+`renderProjectContext` (prompt),
 `groundFindings` / `groundingSummary` (grounding), `toJsonSchema` / `extractJson`
 / `parseWithRepair` (structured output), plus the `run` entrypoint and
 `reduce`. Contracts (`Review`, `Finding`, `Verdict`, …) come from

@@ -1,24 +1,59 @@
 {
   "title": "Project Context",
-  "chunks": "{count} chunks",
-  "reindex": "Re-index",
-  "indexing": "Indexing…",
-  "resync": "Resync",
-  "resyncing": "Resyncing…",
-  "indexStatus": "Index status: {status}",
-  "loadError": "Couldn’t load specs",
-  "kb": "{kb}kb",
-  "empty": {
-    "title": "No spec files yet",
-    "body": "Drop your PRDs, tech specs, and acceptance criteria under .devdigest/specs/. Every agent and the PR brief read them as grounding context."
+  "page": {
+    "crumbWorkspace": "Workspace",
+    "repoFallback": "repo",
+    "subtitle": "Markdown documents from the default branch. Attach them to agents and skills to ground their reviews.",
+    "summary": "{count, plural, one {# document} other {# documents}}",
+    "resync": "Resync",
+    "resyncing": "Resyncing…",
+    "resyncFailed": "Resync failed",
+    "loadError": "Couldn’t load documents",
+    "truncated": "Only the first {count, number} documents are listed.",
+    "empty": {
+      "title": "No spec files yet",
+      "body": "No Markdown documents match {globs} in the default branch. Add .md files to a specs, docs or insights folder in the repo, then press Resync."
+    },
+    "usedBy": "Used by {count, plural, one {# agent} other {# agents}}"
   },
-  "mode": {
-    "preview": "preview",
-    "edit": "edit"
+  "list": {
+    "label": "Documents",
+    "tokens": "{count, number} tokens",
+    "tooLarge": "too large"
   },
-  "editor": {
-    "loadError": "Couldn’t load spec",
-    "save": "Save",
-    "saving": "Saving…"
+  "type": {
+    "specs": "specs",
+    "docs": "docs",
+    "insights": "insights"
+  },
+  "preview": {
+    "loadError": "Couldn’t load document",
+    "notFound": "Document not found",
+    "notFoundBody": "{path} is not among this repo’s documents. It may have been moved or deleted. Pick a document from the list.",
+    "tooLarge": "This document is larger than 100 KB, so it is not previewed or sent to agents."
+  },
+  "attach": {
+    "listLabel": "Project context documents",
+    "filterPlaceholder": "Filter documents…",
+    "countOf": "{attached} of {total} attached",
+    "count": "{count} attached",
+    "tokens": "≈ {count, number} tokens",
+    "saving": "Saving…",
+    "unavailable": "Documents are unavailable until this repo’s clone is ready. Saved attachments are kept unchanged.",
+    "attachedPaths": "Attached",
+    "empty": "No documents in this repo yet.",
+    "noMatch": "No documents match the filter.",
+    "position": "#{position}",
+    "notFound": "not found in this repo",
+    "detach": "Detach",
+    "detachLabel": "Detach {path}",
+    "preview": "Preview",
+    "hidePreview": "Hide preview",
+    "previewLabel": "Preview {path}",
+    "dragHandle": "Reorder {path} (drag, or Arrow Up/Down)",
+    "moved": "{path} moved to position {position}.",
+    "tooLarge": "too large · {kb} KB",
+    "tooLargeUnknown": "too large",
+    "tokensShort": "{count, number} tokens"
   }
 }

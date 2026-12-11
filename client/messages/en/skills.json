@@ -123,7 +123,6 @@
   },
   "editor": {
     "createTitle": "Create skill",
-    "editTitle": "Edit skill",
     "subtitle": "A skill is markdown instructions added to an agent's system prompt. It never runs anything.",
     "name": "Name",
     "namePlaceholder": "test-branch-coverage",
@@ -142,7 +141,19 @@
     "save": "Save skill",
     "saving": "Saving…",
     "created": "Skill \"{name}\" created.",
-    "saved": "Skill saved (v{version})."
+    "saved": "Skill saved (v{version}).",
+    "discardConfirm": "Discard unsaved changes?",
+    "tabs": {
+      "config": "Config",
+      "context": "Context"
+    }
+  },
+  "context": {
+    "title": "Project context to use",
+    "inherit": "Any agent using this skill inherits these documents.",
+    "loadError": "Could not load this skill's attached documents.",
+    "serializesAs": "Serializes as",
+    "serializesEmpty": "Nothing attached, so no section is added to the prompt."
   },
   "import": {
     "title": "Import skill from file",

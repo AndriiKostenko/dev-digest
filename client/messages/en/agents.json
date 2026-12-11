@@ -46,6 +46,7 @@
     "tabs": {
       "config": "Config",
       "skills": "Skills",
+      "context": "Context",
       "evals": "Evals",
       "stats": "Stats",
       "ci": "CI"
@@ -103,6 +104,11 @@
     "noMatch": "No skills match the filter.",
     "saving": "Saving…",
     "moved": "{name} moved to position {position}."
+  },
+  "context": {
+    "title": "Project context",
+    "hint": "Markdown documents from the active repo, sent with every review in this order. Documents attached to this agent's skills follow them.",
+    "loadError": "Could not load this agent's attached documents."
   },
   "mount": {
     "body": "Mount point for {owner}. The Agent Editor shell + tab routing are wired by A2 — {owner} renders this tab."

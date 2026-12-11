@@ -49,6 +49,7 @@ const STATUS_BY_CODE: Readonly<Record<string, number>> = {
   repo_not_indexed: 422,
   no_accepted_conventions: 422,
   extraction_running: 409,
+  clone_not_ready: 409,
 };
 
 /** The status the API returns for `err`: the code's mapped status, else the error's own. */

@@ -50,6 +50,38 @@ export function wrapUntrusted(label: string, content: string): string {
   return `<untrusted source="${label}">\n${safe}\n</untrusted>`;
 }
 
+/** One project-context document: its repo-relative path and its text (untrusted). */
+export interface ProjectContextDoc {
+  path: string;
+  text: string;
+}
+
+/**
+ * Escape a value for use inside the `source="…"` attribute, so a path that
+ * holds `"`, `<` or `>` cannot break out of the attribute or the tag.
+ */
+function escapeLabel(label: string): string {
+  return label
+    .replace(/&/g, '&amp;')
+    .replace(/"/g, '&quot;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
+/** One document as an untrusted block labelled with its (escaped) path. */
+export function projectContextBlock(doc: ProjectContextDoc): string {
+  return wrapUntrusted(escapeLabel(doc.path), doc.text);
+}
+
+/**
+ * The full `## Project context` section, documents in the given order, or
+ * undefined when there are none (no section at all).
+ */
+export function renderProjectContext(docs: readonly ProjectContextDoc[] | undefined): string | undefined {
+  if (!docs || docs.length === 0) return undefined;
+  return `## Project context\n${docs.map(projectContextBlock).join('\n\n')}`;
+}
+
 /** Cap the PR description so a huge author body can't blow the token budget. */
 const MAX_PR_DESCRIPTION_CHARS = 4000;
 
@@ -66,8 +98,12 @@ export interface PromptParts {
   skills?: string[];
   /** Relevant memory items (trusted, curated). */
   memory?: string[];
-  /** Project-context spec chunks (untrusted content). */
-  specs?: string[];
+  /**
+   * Project-context documents (untrusted content), in order. Each is wrapped
+   * with its path as the `source` label under `## Project context`.
+   * Empty/undefined → section omitted.
+   */
+  specs?: ProjectContextDoc[];
   /**
    * Repo skeleton / map (T3): top-ranked symbols by signature, token-budgeted.
    * Untrusted (derived from repo code) — delimiter-wrapped. Rendered before
@@ -134,10 +170,7 @@ export function assemblePrompt(parts: PromptParts): AssembledPrompt {
     parts.memory && parts.memory.length > 0
       ? parts.memory.map((m) => `- ${m}`).join('\n')
       : undefined;
-  const specsBlock =
-    parts.specs && parts.specs.length > 0
-      ? parts.specs.map((s, i) => wrapUntrusted(`spec-${i}`, s)).join('\n\n')
-      : undefined;
+  const projectContext = renderProjectContext(parts.specs);
 
   const prDescription =
     parts.prDescription && parts.prDescription.trim().length > 0
@@ -155,7 +188,7 @@ export function assemblePrompt(parts: PromptParts): AssembledPrompt {
   if (parts.repoMap && parts.repoMap.trim().length > 0) {
     userSections.push(`## Repo skeleton\n${wrapUntrusted('repo-map', parts.repoMap)}`);
   }
-  if (specsBlock) userSections.push(`## Project context\n${specsBlock}`);
+  if (projectContext) userSections.push(projectContext);
   if (parts.callers && parts.callers.trim().length > 0) {
     userSections.push(
       `## Callers of changed symbols\n${wrapUntrusted('callers', parts.callers)}`,
@@ -174,7 +207,8 @@ export function assemblePrompt(parts: PromptParts): AssembledPrompt {
     system,
     skills: skillsBlock ?? null,
     memory: memoryBlock ?? null,
-    specs: specsBlock ?? null,
+    // The exact section sent, heading included (AC-48).
+    specs: projectContext ?? null,
     callers: parts.callers ?? null,
     repo_map: parts.repoMap ?? null,
     pr_description: prDescription ?? null,
