@@ -8,6 +8,7 @@ import { useTranslations } from "next-intl";
 import { Tabs } from "@devdigest/ui";
 import type { Agent } from "@devdigest/shared";
 import { ConfigTab } from "./_components/ConfigTab";
+import { ContextTab } from "./_components/ContextTab";
 import { SkillsTab } from "./_components/SkillsTab";
 import { StatsTab } from "./_components/StatsTab";
 import { TABS } from "./constants";
@@ -32,6 +33,8 @@ function TabBody({ agent, tab }: { agent: Agent; tab: string }) {
   switch (tab) {
     case "skills":
       return <SkillsTab agent={agent} />;
+    case "context":
+      return <ContextTab agent={agent} />;
     case "stats":
       return <StatsTab agent={agent} />;
     default:

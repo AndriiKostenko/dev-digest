@@ -2,7 +2,7 @@ import { describe, it, expect, afterEach, vi } from "vitest";
 import { render, screen, cleanup, fireEvent } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
 import type { Skill } from "@devdigest/shared";
-import messages from "../../../../../../../messages/en/skills.json";
+import messages from "../../../../../messages/en/skills.json";
 import { SkillCard } from "./SkillCard";
 
 afterEach(cleanup);
@@ -40,15 +40,34 @@ describe("SkillCard", () => {
     expect(screen.getByText("2 agents")).toBeInTheDocument();
   });
 
-  it("opens the preview on click and on Enter", () => {
+  it("opens the editor on click and on Enter", () => {
     const { onOpen } = renderCard();
-    const card = screen.getByTestId("skill-card");
+    const card = screen.getByRole("button", { name: /^test-branch-coverage/ });
     fireEvent.click(card);
     fireEvent.keyDown(card, { key: "Enter" });
     expect(onOpen).toHaveBeenCalledTimes(2);
   });
 
-  it("flips the global switch without opening the preview", () => {
+  it("calls onDelete from the trash button without opening the editor, and disables it while deleting", () => {
+    const onDelete = vi.fn();
+    const { onOpen } = renderCard({ onDelete });
+    const trash = screen.getByRole("button", { name: "Delete test-branch-coverage" });
+    fireEvent.click(trash);
+    fireEvent.keyDown(trash, { key: "Enter" });
+    expect(onDelete).toHaveBeenCalledTimes(1);
+    expect(onOpen).not.toHaveBeenCalled();
+
+    cleanup();
+    renderCard({ onDelete, deleting: true });
+    expect(screen.getByRole("button", { name: "Delete test-branch-coverage" })).toBeDisabled();
+  });
+
+  it("has no trash button without onDelete", () => {
+    renderCard();
+    expect(screen.queryByRole("button", { name: /^Delete/ })).not.toBeInTheDocument();
+  });
+
+  it("flips the global switch without opening the editor", () => {
     const { onOpen, onToggle } = renderCard();
     fireEvent.click(screen.getByRole("switch", { name: "Enable test-branch-coverage for all agents" }));
     expect(onToggle).toHaveBeenCalledWith(false);

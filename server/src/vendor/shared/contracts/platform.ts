@@ -262,13 +262,61 @@ export const PrCommentInput = z.object({
 export type PrCommentInput = z.infer<typeof PrCommentInput>;
 
 // ---- Project Context ----
+/** Largest document (bytes) that is read, previewed or injected. */
+export const CONTEXT_MAX_DOC_BYTES = 102_400;
+/** Most documents a repo listing returns; more sets `truncated`. */
+export const CONTEXT_MAX_DOCS = 1000;
+/** Token budget for the `## Project context` section of one review run. */
+export const CONTEXT_RUN_TOKEN_BUDGET = 20_000;
+
+/** Document type, from the closest matching folder (`specs`, `docs`, `insights`). */
+export const ContextDocType = z.enum(['specs', 'docs', 'insights']);
+export type ContextDocType = z.infer<typeof ContextDocType>;
+
 export const SpecFile = z.object({
   path: z.string(),
+  type: ContextDocType,
+  /** Token count of the document; null when it is too large to read. */
+  tokens: z.number().int().nullable(),
+  too_large: z.boolean(),
   content: z.string().nullish(),
   size: z.number().int().nullish(),
   updated_at: z.string().nullish(),
 });
 export type SpecFile = z.infer<typeof SpecFile>;
+
+export const ContextDocumentList = z.object({
+  files: z.array(SpecFile),
+  truncated: z.boolean(),
+  globs: z.array(z.string()),
+});
+export type ContextDocumentList = z.infer<typeof ContextDocumentList>;
+
+export const ContextDocument = SpecFile.extend({ content: z.string() });
+export type ContextDocument = z.infer<typeof ContextDocument>;
+
+/** Ordered document paths attached to an agent or a skill. */
+export const ContextAttachments = z.object({
+  paths: z.array(z.string().max(1024)).max(1000),
+});
+export type ContextAttachments = z.infer<typeof ContextAttachments>;
+
+/** Save body: `repo_id` (the active repo) enables clone-containment checks. */
+export const SaveContextAttachments = ContextAttachments.extend({
+  repo_id: z.string().uuid().nullish(),
+});
+export type SaveContextAttachments = z.infer<typeof SaveContextAttachments>;
+
+export const ContextUsage = z.object({
+  path: z.string(),
+  agents: z.number().int(),
+});
+export type ContextUsage = z.infer<typeof ContextUsage>;
+
+export const ContextPathQuery = z.object({
+  path: z.string().min(1).max(1024),
+});
+export type ContextPathQuery = z.infer<typeof ContextPathQuery>;
 
 export const IndexStatus = z.object({
   status: z.enum(['idle', 'cloning', 'parsing', 'embedding', 'done', 'error']),

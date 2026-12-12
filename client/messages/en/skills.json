@@ -95,35 +95,18 @@
     }
   },
   "preview": {
-    "untrustedBadge": "untrusted source",
-    "enabled": "Enabled",
-    "disabled": "Disabled",
-    "save": "Save",
-    "edit": "Edit",
-    "untrustedNotice": "This skill came from an untrusted source. Its body is stored as data (delimiter-wrapped) and must be vetted before it is enabled for an agent.",
-    "bodyLabel": "Skill body (Markdown)",
-    "bodyHint": "Saving a changed body creates a new immutable version.",
-    "version": "v{version}",
-    "delete": "Delete",
-    "deleteConfirm": "Delete skill \"{name}\"? It is removed from every agent. This cannot be undone.",
-    "deleted": "Skill \"{name}\" deleted.",
-    "typeLabel": "Type",
-    "sourceLabel": "Source",
-    "agentsLabel": "Used by",
-    "versionsTitle": "Version history",
-    "versionsEmpty": "No versions yet.",
-    "versionsError": "Could not load versions.",
-    "importedNotice": "Imported from a file: someone else's instructions. Read the body before you enable it.",
-    "enableToggle": "Enable this skill for all agents"
+    "version": "v{version}"
   },
   "card": {
     "enabledToggle": "Enable {name} for all agents",
     "agentCount": "{count, plural, =0 {not attached} one {# agent} other {# agents}}",
-    "noDescription": "No description"
+    "noDescription": "No description",
+    "delete": "Delete {name}",
+    "deleteConfirm": "Delete skill \"{name}\"? It is removed from every agent. This cannot be undone.",
+    "deleted": "Skill \"{name}\" deleted."
   },
   "editor": {
     "createTitle": "Create skill",
-    "editTitle": "Edit skill",
     "subtitle": "A skill is markdown instructions added to an agent's system prompt. It never runs anything.",
     "name": "Name",
     "namePlaceholder": "test-branch-coverage",
@@ -142,7 +125,20 @@
     "save": "Save skill",
     "saving": "Saving…",
     "created": "Skill \"{name}\" created.",
-    "saved": "Skill saved (v{version})."
+    "saved": "Skill saved (v{version}).",
+    "discardConfirm": "Discard unsaved changes?",
+    "tabs": {
+      "config": "Config",
+      "context": "Context"
+    },
+    "importedNotice": "Imported from a file: someone else's instructions. Read the body before you enable it."
+  },
+  "context": {
+    "title": "Project context to use",
+    "inherit": "Any agent using this skill inherits these documents.",
+    "loadError": "Could not load this skill's attached documents.",
+    "serializesAs": "Serializes as",
+    "serializesEmpty": "Nothing attached, so no section is added to the prompt."
   },
   "import": {
     "title": "Import skill from file",

@@ -17,6 +17,11 @@ import {
   type ReviewIntentPort,
   type ReviewIntentContext,
 } from '../intent/index.js';
+import {
+  projectContextLogLine,
+  type ProjectContextRun,
+  type ProjectContextRunPort,
+} from '../project-context/index.js';
 import { AppError } from '../../platform/errors.js';
 
 /** Thrown by a run when the user cancels it mid-flight (between map files). */
@@ -57,6 +62,8 @@ export class ReviewRunExecutor {
     private agents: Container['agentsRepo'],
     /** M3 intent: derived or reused once per batch; absent → reviews run without intent. */
     private intent?: ReviewIntentPort,
+    /** SPEC-01: attached project documents per agent; absent → reviews run without project context. */
+    private projectContext?: ProjectContextRunPort,
   ) {}
 
   /**
@@ -205,6 +212,11 @@ export class ReviewRunExecutor {
       // prompt and the injection guard.
       const skills = await this.loadPromptSkills(agent, runLog);
 
+      // SPEC-01 — attached project documents from the default-branch clone,
+      // rendered by reviewer-core under `## Project context` in the user message.
+      const projectContext = await this.loadProjectContext(workspaceId, pull, repo, agent, runId, runLog, logger);
+      const specs = projectContext?.docs ?? [];
+
       // ---- Engine: assemble → single-pass → grounding -----------------------
       // The pure review pipeline lives in @devdigest/reviewer-core (shared with
       // the CI runner). The service owns only I/O: repo-intel context resolution
@@ -223,6 +235,8 @@ export class ReviewRunExecutor {
         // T3 — repo skeleton, same omit-when-empty contract.
         ...(repoMap ? { repoMap } : {}),
         ...(skills.blocks.length > 0 ? { skills: skills.blocks } : {}),
+        // SPEC-01 — project context, omitted when nothing was injected (AC-43).
+        ...(specs.length > 0 ? { specs } : {}),
         // PR author's description/body — untrusted; assemblePrompt wraps +
         // truncates it. Omitted when the PR has no body.
         ...(pull.body ? { prDescription: pull.body } : {}),
@@ -329,6 +343,9 @@ export class ReviewRunExecutor {
                 skills_used: skills.used,
               }
             : {}),
+          ...(outcome.assembly.specs && projectContext?.specsTokens != null
+            ? { specs_tokens: projectContext.specsTokens }
+            : {}),
         },
         tool_calls: outcome.chunks.map((c) => ({
           tool: 'review_file',
@@ -338,7 +355,10 @@ export class ReviewRunExecutor {
         })),
         raw_output: outcome.raw,
         memory_pulled: [],
-        specs_read: [],
+        // AC-46: injected paths, in prompt order.
+        specs_read: specs.map((d) => d.path),
+        // AC-47: every collected path with its tokens and status.
+        ...(projectContext ? { project_context: projectContext.entries } : {}),
         // Persisted log = the run's FULL event buffer (incl. shared pre-work:
         // diff load + intent), not just events recorded inside this method.
         log: runLog.logFor(runId),
@@ -427,6 +447,54 @@ export class ReviewRunExecutor {
         'review: intent unavailable',
       );
       runLog.info(`Intent unavailable (${Date.now() - t0}ms): ${reason} — reviewing without intent`);
+      return null;
+    }
+  }
+
+  /**
+   * SPEC-01 — the agent's attached project documents for this run, read from the
+   * repo's default-branch clone. A cancel between reads aborts the run; any other
+   * failure is reported in the Live Log as `info` and the review continues
+   * without project context. Logs counts and tokens only, never document text (NFR-4).
+   */
+  private async loadProjectContext(
+    workspaceId: string,
+    pull: PullRow,
+    repo: typeof schema.repos.$inferSelect,
+    agent: AgentRow,
+    runId: string,
+    runLog: RunLogger,
+    logger?: Logger,
+  ): Promise<ProjectContextRun | null> {
+    if (!this.projectContext) return null;
+    try {
+      const ctx = await this.projectContext.forRun({
+        workspaceId,
+        agentId: agent.id,
+        clonePath: repo.clonePath,
+        source: 'local',
+        checkCancelled: () => {
+          if (this.container.runBus.isCancelled(runId)) throw new RunCancelledError();
+        },
+      });
+      if (ctx.entries.length === 0) return ctx;
+      const s = ctx.summary;
+      logger?.info({ ...projectContextLogLine(s), runId, prId: pull.id, agent: agent.name }, 'review: project context');
+      runLog.info(`Project context: ${s.read} read, ${s.missing} missing, ${s.cut} cut → ${s.tokens} tokens`);
+      return ctx;
+    } catch (err) {
+      if (err instanceof RunCancelledError) throw err;
+      logger?.warn(
+        {
+          call: 'project_context',
+          runId,
+          prId: pull.id,
+          err: err instanceof Error ? err.name : 'unknown',
+          ...(err instanceof AppError ? { code: err.code } : {}),
+        },
+        'review: project context unavailable',
+      );
+      runLog.info('Project context unavailable — reviewing without it');
       return null;
     }
   }

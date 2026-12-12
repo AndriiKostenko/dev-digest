@@ -98,6 +98,7 @@ export function RunHistoryTable({ runs, agentName }: { runs: AgentRunSummary[]; 
           runId={traceRun.run_id}
           agentName={agentName}
           prNumber={traceRun.pr_number}
+          repoId={traceRun.repo_id}
           onClose={() => setTraceRun(null)}
         />
       )}

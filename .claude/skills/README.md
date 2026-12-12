@@ -21,6 +21,7 @@ Reusable AI skills that provide specialized knowledge and workflows. Canonical l
 | [engineering-insights](engineering-insights/SKILL.md) | Shared | Reads a module's INSIGHTS.md before work, appends significant new insights after (append-only) |
 | [pr-self-review](pr-self-review/SKILL.md) | Shared | Local pre-PR gate: routes changed files to the skills above, runs typecheck/tests/lint:arch and drift/secrets/migration checks, verifies criticals; blocks `gh pr create`/merge on any unwaived CRITICAL |
 | [run-plan](run-plan/SKILL.md) | Shared | `/run-plan` (user-only): implements an approved plan end to end: plan preflight → implementer batches → review loop with fix rounds → docs (tests with `--tests`) → final verification → PR gate. Spec and plan are made by hand before it |
+| [workflow-retro](workflow-retro/SKILL.md) | Shared | `/workflow-retro` (user-only): retrospective of a multi-agent run with numbers, findings and proposals for agents, briefs and hooks; chat + `docs/retro/ledger.md`; `--deep` reads the transcripts |
 
 ## What Are Skills?
 

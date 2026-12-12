@@ -1,0 +1,50 @@
+import type { CSSProperties } from "react";
+
+/** Co-located styles for ContextAttachList. */
+export const s = {
+  toolbar: { display: "flex", alignItems: "center", gap: 12, marginBottom: 12 } satisfies CSSProperties,
+  counter: { fontSize: 13, color: "var(--text-secondary)" } satisfies CSSProperties,
+  saving: { fontSize: 12, color: "var(--text-muted)" } satisfies CSSProperties,
+  filter: {
+    marginLeft: "auto",
+    display: "flex",
+    alignItems: "center",
+    gap: 10,
+    padding: "7px 12px",
+    borderRadius: 7,
+    border: "1px solid var(--border)",
+    background: "var(--bg-surface)",
+    width: 220,
+  } satisfies CSSProperties,
+  filterIcon: { color: "var(--text-muted)" } satisfies CSSProperties,
+  filterInput: {
+    flex: 1,
+    fontSize: 13,
+    background: "transparent",
+    border: "none",
+    outline: "none",
+    color: "var(--text-primary)",
+  } satisfies CSSProperties,
+  list: { listStyle: "none", margin: 0, padding: 0 } satisfies CSSProperties,
+  preview: {
+    padding: 16,
+    marginBottom: 6,
+    borderRadius: 7,
+    border: "1px solid var(--border)",
+    background: "var(--bg-surface)",
+    maxHeight: 420,
+    overflow: "auto",
+  } satisfies CSSProperties,
+  empty: { padding: "20px 0", fontSize: 14, color: "var(--text-secondary)" } satisfies CSSProperties,
+  note: { fontSize: 13, color: "var(--text-secondary)", lineHeight: 1.5, marginBottom: 12 } satisfies CSSProperties,
+  savedList: { margin: 0, paddingLeft: 20, display: "flex", flexDirection: "column", gap: 4 } satisfies CSSProperties,
+  savedItem: { fontSize: 13, color: "var(--text-secondary)" } satisfies CSSProperties,
+  srOnly: {
+    position: "absolute",
+    width: 1,
+    height: 1,
+    overflow: "hidden",
+    clip: "rect(0 0 0 0)",
+    whiteSpace: "nowrap",
+  } satisfies CSSProperties,
+} as const;

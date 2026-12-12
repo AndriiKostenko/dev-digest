@@ -27,18 +27,25 @@ flowchart TD
   ONB["/onboarding<br/>add repo"] -->|"POST /repos"| API[("Fastify API")]
   PULLS --> PR["/pulls/:number<br/>review detail<br/>(overview · diff · findings)"]
 
-  AGENTS["/agents"] --> AGENT["/agents/:id<br/>editor (config · skills · stats)"]
-  SKILLS["/skills<br/>Skills Lab"]
+  AGENTS["/agents"] --> AGENT["/agents/:id<br/>editor (config · skills · context · stats)"]
+  SKILLS["/skills<br/>Skills Lab"] --> SKILL["/skills/:id<br/>editor panel (config · context)"]
   CONV["/repos/:repoId/conventions<br/>Conventions Extractor"]
+  CTX["/repos/:repoId/context<br/>Project Context"]
   SETTINGS["/settings/:section<br/>API keys · models"]
 
   PULLS -->|"GET /repos/:id/pulls · /repos/:id/index-state"| API
   PR -->|"GET /pulls/:id · /reviews · /pulls/:id/comments<br/>POST /pulls/:id/review · /findings/:id/(accept|dismiss)"| API
   AGENTS -->|"/agents · /agents/:id · /agents/:id/skills · /agents/:id/stats"| API
   SKILLS -->|"/skills · /skills/:id/versions · /skills/import/preview"| API
+  SKILL -->|"/skills · /skills/:id · /skills/:id/context"| API
   CONV -->|"/repos/:id/conventions(/extract · /skill-draft · /skill) · PATCH /conventions/:id"| API
+  CTX -->|"/repos/:id/context(/file) · /context/usage · POST /repos/:id/refresh"| API
   SETTINGS -->|"/settings · /providers"| API
 ```
+
+The agent editor and the skill editor panel (`/skills/:id?tab=context`) each have a Context tab
+(`/agents/:id/context`, `/skills/:id/context`). See [docs/project-context.md](docs/project-context.md) and
+[docs/skill-editor-panel.md](docs/skill-editor-panel.md).
 
 Cross-cutting chrome lives in `src/components/app-shell` (nav, breadcrumbs,
 `g`-then-key shortcuts). Pages are thin; feature logic sits in colocated

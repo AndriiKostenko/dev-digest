@@ -26,6 +26,9 @@ const EnvSchema = z.object({
   // Note: even when on, sections only populate once the repo is indexed; an
   // unindexed repo degrades gracefully. Per-agent override: agents.repo_intel.
   REPO_INTEL_ENABLED: z.string().optional(),
+  // Project Context: comma-separated globs for the repo documents the API lists.
+  // Unset or empty → the module default `**/{specs,docs,insights}/**/*.md`.
+  PROJECT_CONTEXT_GLOBS: z.string().optional(),
   API_PORT: z.coerce.number().int().default(3001),
   // S2 (security hardening) — the API has no authentication, so it
   // binds to loopback by default. Binding anything wider (e.g. 0.0.0.0 inside
@@ -75,6 +78,12 @@ export type AppConfig = {
    * EXACTLY like the ripgrep-only baseline.
    */
   repoIntelEnabled: boolean;
+  /**
+   * Project Context search globs from PROJECT_CONTEXT_GLOBS, or null when unset,
+   * in which case the project-context module uses its default glob. (The default
+   * lives in that module's domain; platform/ may not import modules.)
+   */
+  projectContextGlobs: string[] | null;
 };
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
@@ -104,5 +113,14 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     webOrigin: `http://localhost:${parsed.WEB_PORT}`,
     embeddingsEnabled: parsed.EMBEDDINGS_ENABLED === 'true',
     repoIntelEnabled: parsed.REPO_INTEL_ENABLED !== 'false',
+    projectContextGlobs: parseGlobList(parsed.PROJECT_CONTEXT_GLOBS),
   };
+}
+
+function parseGlobList(raw: string | undefined): string[] | null {
+  const globs = (raw ?? '')
+    .split(',')
+    .map((g) => g.trim())
+    .filter((g) => g.length > 0);
+  return globs.length > 0 ? globs : null;
 }

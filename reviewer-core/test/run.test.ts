@@ -90,6 +90,27 @@ describe('reviewPullRequest (engine)', () => {
     expect(outcome.assembly.skills).toContain('Flag untested branches.');
   });
 
+  it('adds project context to the user message without an extra LLM call (AC-40, AC-44)', async () => {
+    const clean = { verdict: 'approve', summary: 'ok', score: 100, findings: [] };
+    const diff = await new MockGitClient().diff();
+    const without = new MockLLMProvider('openai', { structured: clean });
+    const withDocs = new MockLLMProvider('openai', { structured: clean });
+
+    await reviewPullRequest({ systemPrompt: 's', model: 'm', diff, llm: without });
+    const outcome = await reviewPullRequest({
+      systemPrompt: 's',
+      model: 'm',
+      diff,
+      llm: withDocs,
+      specs: [{ path: 'docs/architecture.md', text: 'Layers: domain, app, infra.' }],
+    });
+
+    expect(withDocs.calls).toHaveLength(without.calls.length);
+    const messages = (withDocs.calls[0]!.req as { messages: { content: string }[] }).messages;
+    expect(messages[1]!.content).toContain('## Project context\n<untrusted source="docs/architecture.md">');
+    expect(outcome.assembly.specs).toContain('Layers: domain, app, infra.');
+  });
+
   describe('intent + scope filter (M3)', () => {
     const at11 = {
       file: 'src/config.ts',
