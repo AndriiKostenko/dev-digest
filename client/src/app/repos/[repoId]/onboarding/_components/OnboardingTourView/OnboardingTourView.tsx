@@ -37,7 +37,7 @@ export function OnboardingTourView() {
 
   const state = query.data;
   const cloneReady = state?.clone === "ready";
-  const activeId = useActiveSection(SECTION_IDS, cloneReady);
+  const { activeId, select: selectSection } = useActiveSection(SECTION_IDS, cloneReady);
 
   const fullName = activeRepo?.full_name ?? t("header.repoFallback");
   const crumb = [{ label: fullName, mono: true, href: `/repos/${repoId}/pulls` }, { label: t("title") }];
@@ -99,6 +99,7 @@ export function OnboardingTourView() {
               <OnThisPage
                 entries={SECTION_KEYS.map((key) => ({ id: sectionId(key), label: t(`sections.${key}`) }))}
                 activeId={activeId}
+                onSelect={selectSection}
               />
               <div style={s.cards}>
                 <SectionCard

@@ -1,5 +1,5 @@
 /* OnThisPage — left anchor list of the tour sections (AC-7, AC-8, AC-9). A click scrolls the
-   section's card into view; the entry of the topmost visible card is highlighted. */
+   section's card into view; the entry of the section scrolled to the top is highlighted. */
 "use client";
 
 import type { MouseEvent } from "react";
@@ -11,11 +11,21 @@ export interface OnThisPageEntry {
   label: string;
 }
 
-export function OnThisPage({ entries, activeId }: { entries: readonly OnThisPageEntry[]; activeId: string | null }) {
+export function OnThisPage({
+  entries,
+  activeId,
+  onSelect,
+}: {
+  entries: readonly OnThisPageEntry[];
+  activeId: string | null;
+  /** Highlights the clicked entry at once, before the smooth scroll settles. */
+  onSelect?: (id: string) => void;
+}) {
   const t = useTranslations("onboarding.nav");
 
   const jump = (e: MouseEvent<HTMLAnchorElement>, id: string) => {
     e.preventDefault();
+    onSelect?.(id);
     const el = document.getElementById(id);
     // `scrollIntoView` is missing in jsdom; the browser always has it.
     el?.scrollIntoView?.({ behavior: "smooth", block: "start" });
