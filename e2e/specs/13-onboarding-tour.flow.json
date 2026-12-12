@@ -1,0 +1,33 @@
+{
+  "name": "Onboarding Tour opens from the repo sidebar and jumps to a section",
+  "description": "From the seeded repo's PR list, opens Onboarding Tour from the Workspace sidebar group and confirms the repo-scoped route (/repos/<id>/onboarding) renders as a full page with the 'Onboarding for' header (AC-2). Then, with a short viewport so the First tasks card starts below the fold (checked before the click), clicks 'First tasks' in the 'On this page' list and confirms the card (#onboarding-first-tasks) is scrolled into the viewport (AC-8). Needs the fixture clone that scripts/e2e.sh gives the seeded repo: without a clone the page shows only its clone-missing card. No index is built, so the tour is the deterministic skeleton; Generate is never clicked, so no model call is made. The viewport is set back to 1280x720 at the end. Assumes a freshly-seeded DB (see e2e/README.md).",
+  "steps": [
+    { "cmd": ["open", "{BASE}/"], "label": "load the app root" },
+    { "cmd": ["wait", "--url", "/pulls"], "label": "land on the PR list" },
+    { "cmd": ["wait", "--text", "Add rate limiting to public API endpoints"], "label": "seeded repo is active" },
+    { "cmd": ["find", "role", "link", "click", "--name", "Onboarding Tour", "--exact"], "label": "open Onboarding Tour from the sidebar" },
+    { "cmd": ["wait", "--url", "/onboarding"], "label": "onboarding tour route reached" },
+    { "cmd": ["wait", "--load", "networkidle"], "label": "tour state fetch settles" },
+    { "cmd": ["wait", "--text", "Onboarding for"], "label": "full-page tour header renders" },
+    { "cmd": ["wait", "--text", "On this page"], "label": "the On this page section list renders (clone ready)" },
+    { "cmd": ["set", "viewport", "1280", "480"], "label": "short viewport so the last section starts below the fold" },
+    {
+      "cmd": [
+        "wait",
+        "--fn",
+        "(() => { const el = document.getElementById('onboarding-first-tasks'); if (!el) return false; return el.getBoundingClientRect().top >= window.innerHeight; })()"
+      ],
+      "label": "the First tasks card is rendered but below the fold before the click"
+    },
+    { "cmd": ["find", "role", "link", "click", "--name", "First tasks", "--exact"], "label": "click First tasks in On this page" },
+    {
+      "cmd": [
+        "wait",
+        "--fn",
+        "(() => { const el = document.getElementById('onboarding-first-tasks'); if (!el) return false; const r = el.getBoundingClientRect(); return r.top >= 0 && r.top < window.innerHeight; })()"
+      ],
+      "label": "the First tasks card is scrolled into view"
+    },
+    { "cmd": ["set", "viewport", "1280", "720"], "label": "restore the default viewport" }
+  ]
+}
