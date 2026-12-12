@@ -53,7 +53,7 @@ describe("ArchitectureSection", () => {
     expect(screen.queryByRole("img")).not.toBeInTheDocument();
   });
 
-  it.fails("BUG?: AC-49 hides the diagram figure (no empty 'How the main parts connect' figure) when the diagram cannot be rendered", () => {
+  it("BUG?: AC-49 hides the diagram figure (no empty 'How the main parts connect' figure) when the diagram cannot be rendered", () => {
     renderIntl(<ArchitectureSection architecture={{ ...ARCH, diagram: "not a diagram" }} knownPaths={[]} />);
     expect(screen.queryByRole("figure", { name: "How the main parts connect" })).not.toBeInTheDocument();
   });

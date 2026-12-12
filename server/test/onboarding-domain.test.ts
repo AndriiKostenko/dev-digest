@@ -490,7 +490,7 @@ describe('prompt facts and the 12,000-token budget', () => {
   });
 
   // capBytes keeps up to 8,192 bytes and then appends "\n… (truncated)", so the excerpt ends ~10 bytes over the cap.
-  it.fails('BUG?: R8: each manifest excerpt is cut to MANIFEST_MAX_BYTES (8,192 bytes), marker included', () => {
+  it('BUG?: R8: each manifest excerpt is cut to MANIFEST_MAX_BYTES (8,192 bytes), marker included', () => {
     const big = JSON.stringify({ scripts: Object.fromEntries(Array.from({ length: 2000 }, (_, n) => [`s${n}`, 'echo hi'])) }, null, 2);
     expect(Buffer.byteLength(big)).toBeGreaterThan(20_000);
     const [excerpt] = manifestExcerpts([{ name: 'package.json', text: big }]);

@@ -8,6 +8,7 @@ import ReactMarkdown, { type Components } from "react-markdown";
 import { useTranslations } from "next-intl";
 import type { OnboardingArchitecture } from "@devdigest/shared";
 import { MermaidDiagram } from "@/components/mermaid-diagram";
+import { looksLikeMermaid } from "@/lib/mermaid";
 import { chipPaths } from "./helpers";
 import { s } from "./styles";
 
@@ -80,7 +81,7 @@ export function ArchitectureSection({ architecture, knownPaths }: ArchitectureSe
         </div>
       )}
 
-      {diagram && (
+      {diagram && looksLikeMermaid(diagram) && (
         <figure aria-label={t("diagram")} style={s.diagram}>
           <MermaidDiagram chart={diagram} />
         </figure>

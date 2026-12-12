@@ -452,18 +452,22 @@ export interface PromptFacts {
   manifests: ManifestExcerpt[];
 }
 
-/** Cut text to `maxBytes` of UTF-8 on a line boundary (R8). */
+const TRUNCATED_MARKER = '\n… (truncated)';
+
+/** Cut text to at most `maxBytes` of UTF-8, truncation marker included, on a line boundary (R8).
+ *  Whole lines only, so a multi-byte character is never split. */
 export function capBytes(text: string, maxBytes: number): string {
   if (Buffer.byteLength(text, 'utf8') <= maxBytes) return text;
+  const budget = maxBytes - Buffer.byteLength(TRUNCATED_MARKER, 'utf8');
   const kept: string[] = [];
   let bytes = 0;
   for (const line of text.split('\n')) {
     const size = Buffer.byteLength(line, 'utf8') + 1;
-    if (bytes + size > maxBytes) break;
+    if (bytes + size > budget) break;
     kept.push(line);
     bytes += size;
   }
-  return `${kept.join('\n')}\n… (truncated)`;
+  return `${kept.join('\n')}${TRUNCATED_MARKER}`;
 }
 
 /** `.env.example` goes to the model as variable names only, never values. */
