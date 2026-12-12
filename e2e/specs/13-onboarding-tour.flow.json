@@ -9,7 +9,7 @@
     { "cmd": ["wait", "--url", "/onboarding"], "label": "onboarding tour route reached" },
     { "cmd": ["wait", "--load", "networkidle"], "label": "tour state fetch settles" },
     { "cmd": ["wait", "--text", "Onboarding for"], "label": "full-page tour header renders" },
-    { "cmd": ["wait", "--text", "On this page"], "label": "the On this page section list renders (clone ready)" },
+    { "cmd": ["wait", "--fn", "!!document.querySelector('nav[aria-label=\"On this page\"]')"], "label": "the On this page section list renders (clone ready; label is CSS-uppercased, so match the nav by aria-label)" },
     { "cmd": ["set", "viewport", "1280", "480"], "label": "short viewport so the last section starts below the fold" },
     {
       "cmd": [
