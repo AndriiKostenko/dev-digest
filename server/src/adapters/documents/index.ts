@@ -10,6 +10,10 @@
 import { readdir, realpath, stat } from 'node:fs/promises';
 import { dirname, join, resolve, sep } from 'node:path';
 import { readContainedFile } from '../../platform/contained-read.js';
+import { mapLimit } from '../../platform/map-limit.js';
+
+/** Parallel `realpath` + `stat` calls while listing (NFR-1: 1,000 documents within 2 s). */
+const STAT_CONCURRENCY = 32;
 
 /** One listed document. `realPath` + `mtimeMs` + `size` identify its content for caching. */
 export interface DocumentEntry {
@@ -73,18 +77,19 @@ export class FsDocumentSource implements DocumentSource {
     // Plain code-unit order, so the first `maxDocs` are stable across platforms.
     candidates.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
 
+    // Stat in chunks so a huge clone is not fully stat'ed once `maxDocs` + 1 entries are found.
     const files: DocumentEntry[] = [];
-    let truncated = false;
-    for (const rel of candidates) {
-      const entry = await this.entry(realRoot, rel, opts.maxBytes);
-      if (!entry) continue;
-      if (files.length === opts.maxDocs) {
-        truncated = true;
-        break;
+    const chunk = Math.max(opts.maxDocs + 1, STAT_CONCURRENCY);
+    for (let start = 0; start < candidates.length; start += chunk) {
+      const batch = candidates.slice(start, start + chunk);
+      const entries = await mapLimit(batch, STAT_CONCURRENCY, (rel) => this.entry(realRoot, rel, opts.maxBytes));
+      for (const entry of entries) {
+        if (!entry) continue;
+        if (files.length === opts.maxDocs) return { files, truncated: true };
+        files.push(entry);
       }
-      files.push(entry);
     }
-    return { files, truncated };
+    return { files, truncated: false };
   }
 
   read(root: string, rel: string, maxBytes: number): Promise<string | null> {

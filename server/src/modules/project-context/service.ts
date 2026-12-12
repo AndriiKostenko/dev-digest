@@ -13,6 +13,7 @@ import {
 import { renderProjectContext, type ProjectContextDoc } from '@devdigest/reviewer-core';
 import type { DocumentEntry, DocumentListing, DocumentSource } from '../../adapters/documents/index.js';
 import { AppError, NotFoundError } from '../../platform/errors.js';
+import { mapLimit } from '../../platform/map-limit.js';
 import {
   documentType,
   makeDocMatcher,
@@ -58,6 +59,9 @@ export interface ProjectContextDeps {
   globs: readonly string[];
 }
 
+/** Parallel document reads while listing (NFR-1: 1,000 documents within 2 s). */
+const READ_CONCURRENCY = 16;
+
 /** Token counts kept per file version; cleared when it grows past this many entries. */
 const TOKEN_CACHE_MAX = 10_000;
 
@@ -80,16 +84,13 @@ export class ProjectContextService {
   async listDocuments(workspaceId: string, repoId: string): Promise<ContextDocumentList> {
     const root = await this.readyClone(workspaceId, repoId);
     const listing = await this.listing(root);
-    const files: SpecFile[] = [];
-    for (const entry of listing.files) {
-      files.push({
-        path: entry.path,
-        type: documentType(entry.path),
-        tokens: entry.tooLarge ? null : await this.tokensOf(root, entry),
-        too_large: entry.tooLarge,
-        size: entry.size,
-      });
-    }
+    const files: SpecFile[] = await mapLimit(listing.files, READ_CONCURRENCY, async (entry) => ({
+      path: entry.path,
+      type: documentType(entry.path),
+      tokens: entry.tooLarge ? null : await this.tokensOf(root, entry),
+      too_large: entry.tooLarge,
+      size: entry.size,
+    }));
     return { files, truncated: listing.truncated, globs: [...this.deps.globs] };
   }
 
