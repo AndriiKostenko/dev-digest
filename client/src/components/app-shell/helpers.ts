@@ -13,11 +13,14 @@ export function toShellRepo(r: Repo): RepoSummary {
   };
 }
 
+/** The repository tour route only; `/onboarding` alone is the add-repository screen. */
+const ONBOARDING_TOUR_PATH = /^\/repos\/[^/]+\/onboarding(\/|$)/;
+
 /** Derive the active sidebar key from the current pathname. */
 export function activeKeyFor(pathname: string): string {
   if (pathname.startsWith("/settings")) return "settings";
   if (pathname.includes("/multi-agent")) return "multi-agent";
-  if (pathname.includes("/onboarding")) return "onboarding-tour";
+  if (ONBOARDING_TOUR_PATH.test(pathname)) return "onboarding-tour";
   if (pathname.includes("/context")) return "context";
   if (pathname.includes("/conventions")) return "conventions";
   if (pathname.includes("/pulls")) return "pulls";

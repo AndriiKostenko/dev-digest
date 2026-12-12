@@ -50,6 +50,7 @@ const STATUS_BY_CODE: Readonly<Record<string, number>> = {
   no_accepted_conventions: 422,
   extraction_running: 409,
   clone_not_ready: 409,
+  clone_missing: 409,
 };
 
 /** The status the API returns for `err`: the code's mapped status, else the error's own. */

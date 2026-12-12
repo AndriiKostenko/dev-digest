@@ -25,26 +25,112 @@ export const Conformance = z.object({
 });
 export type Conformance = z.infer<typeof Conformance>;
 
-// ---- Onboarding ----
-export const OnboardingLink = z.object({
-  label: z.string(),
+// ---- Onboarding (repository tour, SPEC-03) ----
+// Deterministic facts (paths, importers, run commands) come from the index and
+// the clone root; the LLM only adds prose, reasons, notes and first tasks.
+// Length limits on LLM-written fields are applied in code (grounding), not here.
+
+export const OnboardingTourStatus = z.enum(['complete', 'partial', 'skeleton', 'unavailable']);
+export type OnboardingTourStatus = z.infer<typeof OnboardingTourStatus>;
+
+export const OnboardingReason = z.enum([
+  'index_not_full',
+  'bounded',
+  'no_supported_files',
+  'index_disabled',
+  'not_indexed',
+]);
+export type OnboardingReason = z.infer<typeof OnboardingReason>;
+
+// "Indexed X of Y JS/TS source files". Y and `bounded` are null when unknown.
+// `index_status` is null when the repo has never been indexed or the index is off.
+export const OnboardingCoverage = z.object({
+  indexed_files: z.number().int().nonnegative(),
+  js_ts_files: z.number().int().nonnegative().nullable(),
+  bounded: z.number().int().nonnegative().nullable(),
+  index_status: z.enum(['full', 'partial', 'degraded', 'failed']).nullable(),
+});
+export type OnboardingCoverage = z.infer<typeof OnboardingCoverage>;
+
+export const OnboardingStack = z.object({
+  languages: z.array(z.string()),
+  frameworks: z.array(z.string()),
+  package_manager: z.string().nullable(),
+  services: z.array(z.string()),
+});
+export type OnboardingStack = z.infer<typeof OnboardingStack>;
+
+export const OnboardingFolder = z.object({
   path: z.string(),
+  files: z.number().int().nonnegative(),
 });
-export type OnboardingLink = z.infer<typeof OnboardingLink>;
+export type OnboardingFolder = z.infer<typeof OnboardingFolder>;
 
-export const OnboardingSection = z.object({
-  kind: z.string(),
+export const OnboardingArchitecture = z.object({
+  stack: OnboardingStack,
+  folders: z.array(OnboardingFolder),
+  prose: z.string().nullable(), // markdown, rendered without raw HTML
+  diagram: z.string().nullable(), // mermaid
+});
+export type OnboardingArchitecture = z.infer<typeof OnboardingArchitecture>;
+
+// A ranked indexed file (critical paths and reading path). `reason` is null
+// until a generated tour supplies one; the client falls back to `importers`.
+export const OnboardingRankedPath = z.object({
+  path: z.string(),
+  importers: z.number().int().nonnegative(),
+  reason: z.string().nullable(),
+});
+export type OnboardingRankedPath = z.infer<typeof OnboardingRankedPath>;
+
+// `id` is stable and assigned deterministically; the LLM draft may only attach
+// a note to an existing id. `command` never comes from model output.
+export const OnboardingRunStep = z.object({
+  id: z.string(),
+  command: z.string(),
+  note: z.string().nullable(),
+});
+export type OnboardingRunStep = z.infer<typeof OnboardingRunStep>;
+
+export const OnboardingFirstTask = z.object({
   title: z.string(),
-  body: z.string(), // markdown
-  diagram: z.string().nullish(), // mermaid
-  links: z.array(OnboardingLink),
+  description: z.string(),
+  paths: z.array(z.string()),
 });
-export type OnboardingSection = z.infer<typeof OnboardingSection>;
+export type OnboardingFirstTask = z.infer<typeof OnboardingFirstTask>;
 
-export const Onboarding = z.object({
-  sections: z.array(OnboardingSection),
+export const OnboardingSections = z.object({
+  architecture: OnboardingArchitecture,
+  critical_paths: z.array(OnboardingRankedPath),
+  run_steps: z.array(OnboardingRunStep),
+  reading_path: z.array(OnboardingRankedPath),
+  first_tasks: z.array(OnboardingFirstTask),
 });
-export type Onboarding = z.infer<typeof Onboarding>;
+export type OnboardingSections = z.infer<typeof OnboardingSections>;
+
+export const OnboardingTour = z.object({
+  status: OnboardingTourStatus,
+  reasons: z.array(OnboardingReason),
+  coverage: OnboardingCoverage,
+  indexed_commit: z.string().nullable(),
+  generated_at: z.string().nullable(), // ISO timestamp; null for a live skeleton
+  dropped_items: z.number().int().nonnegative(),
+  sections: OnboardingSections,
+});
+export type OnboardingTour = z.infer<typeof OnboardingTour>;
+
+export const OnboardingCloneState = z.enum(['ready', 'cloning', 'missing']);
+export type OnboardingCloneState = z.infer<typeof OnboardingCloneState>;
+
+// GET /repos/:id/onboarding and POST /repos/:id/onboarding/generate.
+// `stored` = `tour` was read from the DB (false → live skeleton).
+export const OnboardingState = z.object({
+  clone: OnboardingCloneState,
+  stored: z.boolean(),
+  tour: OnboardingTour,
+  current_indexed_commit: z.string().nullable(),
+});
+export type OnboardingState = z.infer<typeof OnboardingState>;
 
 // ---- Eval ----
 export const EvalPerTrace = z.object({

@@ -70,6 +70,11 @@ jobs:
           pnpm db:migrate
           pnpm db:seed
 
+      # The seed leaves the demo repo without a clone; flow 13 (Onboarding Tour)
+      # needs one. Same fixture as scripts/e2e.sh, on the CI-only database.
+      - name: Fixture clone for the seeded repo
+        run: scripts/e2e-fixture-clone.sh devdigest-postgres devdigest devdigest
+
       # The API imports @devdigest/reviewer-core's RAW source at runtime (tsx
       # resolves the tsconfig alias to ../reviewer-core/src), and that source
       # imports `openai`/`zod`. Without reviewer-core's deps the API crashes at

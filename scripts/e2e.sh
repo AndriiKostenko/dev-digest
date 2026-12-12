@@ -61,6 +61,8 @@ WEB_PID=""
 # keep the original and put it back on exit so the run leaves no git diff.
 NEXT_ENV_DTS="client/next-env.d.ts"
 NEXT_ENV_BACKUP=""
+# Temp dir holding the fixture clone of the seeded repo (created after seeding).
+FIXTURE_DIR=""
 # Recursively kill a process and all its descendants. `pnpm exec tsx` / `next dev`
 # spawn the real listener as a GRANDCHILD, so a plain `kill $PID` + `pkill -P`
 # leaves it orphaned (port stays bound). Walk the tree leaves-first instead.
@@ -86,6 +88,9 @@ cleanup() {
   docker rm -f "$PG_CONTAINER" >/dev/null 2>&1 || true
   if [ -n "$NEXT_ENV_BACKUP" ] && [ -f "$NEXT_ENV_BACKUP" ]; then
     cp "$NEXT_ENV_BACKUP" "$NEXT_ENV_DTS" && rm -f "$NEXT_ENV_BACKUP"
+  fi
+  if [ -n "$FIXTURE_DIR" ] && [ -d "$FIXTURE_DIR" ]; then
+    rm -rf "$FIXTURE_DIR"
   fi
   exit "$code"
 }
@@ -136,6 +141,15 @@ log "applying migrations (isolated db)"
 (cd server && pnpm db:migrate)
 log "seeding demo data (isolated db)"
 (cd server && pnpm db:seed)
+
+# --- fixture clone for the seeded repo (isolated db only) --------------------
+# The seed leaves acme/payments-api without a clone, so clone-only UI (the
+# Onboarding Tour sections and "On this page", flow 13) would show only its
+# clone-missing state. Give it a tiny local git repo instead of a real clone:
+# nothing is fetched and no index is built (the tour renders its skeleton).
+# The UPDATE runs inside the isolated container by name, never the dev DB.
+log "creating fixture clone for acme/payments-api (isolated db)"
+FIXTURE_DIR="$(scripts/e2e-fixture-clone.sh "$PG_CONTAINER" "$PG_USER" "$PG_DB")"
 
 # --- API on :$API_PORT -------------------------------------------------------
 # tsx directly (not `pnpm start`, which needs a build; not `tsx watch`, to avoid

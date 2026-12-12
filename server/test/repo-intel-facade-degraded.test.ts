@@ -1,7 +1,14 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi, afterEach } from 'vitest';
 import { RepoIntelService } from '../src/modules/repo-intel/service.js';
 import type { RepoBasics } from '../src/modules/repo-intel/repository.js';
 import type { IndexState } from '../src/modules/repo-intel/types.js';
+
+// getIndexCoverage may recount the clone with walkClone (SPEC-03 A3/R4): stub it so no test walks a disk.
+const walk = vi.hoisted(() => ({ walkClone: vi.fn() }));
+vi.mock('../src/modules/repo-intel/pipeline/walk.js', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  walkClone: walk.walkClone,
+}));
 
 /**
  * T1.4 — Facade degraded contract (acceptance #10).
@@ -121,5 +128,163 @@ describe('RepoIntel facade — degraded contract (flag on, but no data)', () => 
   it('getCallerSignatures with empty changedFiles → []', async () => {
     const svc = buildDegradedService({ flag: true, basics: { id: 'r1', owner: 'a', name: 'b', clonePath: '/tmp' } });
     await expect(svc.getCallerSignatures('r1', [])).resolves.toEqual([]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// SPEC-03 (onboarding): getIndexCoverage and getRankedFiles (D5, R4, R7, R11).
+// ---------------------------------------------------------------------------
+
+type Counts = { totalCandidates: number | null; bounded: number | null; skippedTooLarge: number | null };
+const NO_COUNTS: Counts = { totalCandidates: null, bounded: null, skippedTooLarge: null };
+
+function indexRow(over: Partial<IndexState> = {}): IndexState {
+  return {
+    repoId: 'r1',
+    status: 'full',
+    filesIndexed: 100,
+    filesSkipped: 0,
+    durationMs: 10,
+    lastIndexedSha: 'sha-1',
+    indexerVersion: 1,
+    updatedAt: new Date(),
+    ...over,
+  };
+}
+
+function coverageService(opts: {
+  flag?: boolean;
+  row?: IndexState | null;
+  counts?: Counts;
+  clonePath?: string | null;
+  ranked?: Array<{ path: string; rank: number }>;
+  importers?: Array<{ path: string; importers: number }>;
+}) {
+  const state = { row: opts.row === undefined ? indexRow() : opts.row };
+  const svc = new RepoIntelService({ config: { repoIntelEnabled: opts.flag ?? true }, db: {} } as never);
+  (svc as unknown as { repo: Record<string, unknown> }).repo = {
+    tryGetIndexState: async () => state.row,
+    getIndexCounts: async () => opts.counts ?? NO_COUNTS,
+    getRepoBasics: async () => ({ id: 'r1', owner: 'a', name: 'b', clonePath: opts.clonePath ?? '/clone' }),
+    getRankedPaths: async () => opts.ranked ?? [],
+    countImporters: async () => opts.importers ?? [],
+  };
+  return { svc, state };
+}
+
+function walkResult(totalCandidates: number, skippedTooLarge = 0, bounded = 0) {
+  return { files: [], stats: { totalCandidates, skippedTooLarge, bounded } };
+}
+
+describe('RepoIntel facade — getIndexCoverage (SPEC-03)', () => {
+  afterEach(() => {
+    walk.walkClone.mockReset();
+  });
+
+  it('flag off → enabled:false, no counts, no walk', async () => {
+    const { svc } = coverageService({ flag: false });
+    const c = await svc.getIndexCoverage('r1', { recount: true });
+    expect(c).toMatchObject({ enabled: false, status: null, lastIndexedSha: null, totalCandidates: null, bounded: null });
+    expect(walk.walkClone).not.toHaveBeenCalled();
+  });
+
+  it('never indexed → status, SHA and counts are null', async () => {
+    const { svc } = coverageService({ row: null });
+    const c = await svc.getIndexCoverage('r1', { recount: true });
+    expect(c).toMatchObject({ enabled: true, status: null, lastIndexedSha: null, filesIndexed: 0, totalCandidates: null, bounded: null });
+  });
+
+  it("R11: the synthetic '' SHA is reported as null", async () => {
+    const { svc } = coverageService({ row: indexRow({ lastIndexedSha: '' }), counts: { totalCandidates: 100, bounded: 0, skippedTooLarge: 0 } });
+    expect((await svc.getIndexCoverage('r1')).lastIndexedSha).toBeNull();
+  });
+
+  it('AC-31: stamped stats report bounded > 0 and Y', async () => {
+    const { svc } = coverageService({
+      row: indexRow({ filesIndexed: 5000 }),
+      counts: { totalCandidates: 12450, bounded: 7450, skippedTooLarge: 0 },
+    });
+    const c = await svc.getIndexCoverage('r1');
+    expect(c).toMatchObject({ status: 'full', filesIndexed: 5000, totalCandidates: 12450, bounded: 7450, lastIndexedSha: 'sha-1' });
+    expect(walk.walkClone).not.toHaveBeenCalled();
+  });
+
+  it('R4: stats without counts and no recount → Y unknown, the clone is never walked', async () => {
+    const { svc } = coverageService({});
+    const c = await svc.getIndexCoverage('r1');
+    expect(c.totalCandidates).toBeNull();
+    expect(c.bounded).toBeNull();
+    expect(c.filesIndexed).toBe(100);
+    expect(walk.walkClone).not.toHaveBeenCalled();
+  });
+
+  it('R4: with recount the clone is walked once; later reads at the same SHA hit the cache', async () => {
+    walk.walkClone.mockResolvedValue(walkResult(150));
+    const { svc } = coverageService({ clonePath: '/clone/acme' });
+    const first = await svc.getIndexCoverage('r1', { recount: true });
+    expect(walk.walkClone).toHaveBeenCalledTimes(1);
+    expect(walk.walkClone).toHaveBeenCalledWith('/clone/acme');
+    expect(first.totalCandidates).toBe(150);
+    // A GET (no recount) reuses the memo; another recount at the same SHA does not walk again.
+    await expect(svc.getIndexCoverage('r1')).resolves.toMatchObject({ totalCandidates: 150 });
+    await svc.getIndexCoverage('r1', { recount: true });
+    expect(walk.walkClone).toHaveBeenCalledTimes(1);
+  });
+
+  it('R4: a new SHA invalidates the cache', async () => {
+    walk.walkClone.mockResolvedValueOnce(walkResult(150)).mockResolvedValueOnce(walkResult(160));
+    const { svc, state } = coverageService({});
+    await svc.getIndexCoverage('r1', { recount: true });
+    state.row = indexRow({ lastIndexedSha: 'sha-2' });
+    await expect(svc.getIndexCoverage('r1')).resolves.toMatchObject({ totalCandidates: null });
+    await expect(svc.getIndexCoverage('r1', { recount: true })).resolves.toMatchObject({ totalCandidates: 160 });
+    expect(walk.walkClone).toHaveBeenCalledTimes(2);
+  });
+
+  it('R7: X is capped at Y (incremental passes over-count files_indexed)', async () => {
+    const { svc } = coverageService({
+      row: indexRow({ filesIndexed: 6200 }),
+      counts: { totalCandidates: 5000, bounded: 0, skippedTooLarge: 0 },
+    });
+    const c = await svc.getIndexCoverage('r1');
+    expect(c.filesIndexed).toBe(5000);
+    expect(c.totalCandidates).toBe(5000);
+  });
+
+  it('R7: files skipped as too large are subtracted from Y', async () => {
+    const { svc } = coverageService({
+      row: indexRow({ filesIndexed: 90 }),
+      counts: { totalCandidates: 100, bounded: 0, skippedTooLarge: 10 },
+    });
+    const c = await svc.getIndexCoverage('r1');
+    expect(c.totalCandidates).toBe(90);
+    expect(c.filesIndexed).toBe(90);
+    expect(c.skippedTooLarge).toBe(10);
+  });
+});
+
+describe('RepoIntel facade — getRankedFiles (SPEC-03)', () => {
+  it('flag off → []', async () => {
+    const { svc } = coverageService({ flag: false, ranked: [{ path: 'a.ts', rank: 1 }] });
+    await expect(svc.getRankedFiles('r1')).resolves.toEqual([]);
+  });
+
+  it('rank DESC with importer counts (0 when none) and the junk flag', async () => {
+    const { svc } = coverageService({
+      ranked: [
+        { path: 'src/b.ts', rank: 0.5 },
+        { path: 'src/a.ts', rank: 0.9 },
+        { path: 'src/__tests__/a.test.ts', rank: 0.7 },
+      ],
+      importers: [
+        { path: 'src/a.ts', importers: 3 },
+        { path: 'src/b.ts', importers: 1 },
+      ],
+    });
+    await expect(svc.getRankedFiles('r1')).resolves.toEqual([
+      { path: 'src/a.ts', rank: 0.9, importers: 3, excluded: false },
+      { path: 'src/__tests__/a.test.ts', rank: 0.7, importers: 0, excluded: true },
+      { path: 'src/b.ts', rank: 0.5, importers: 1, excluded: false },
+    ]);
   });
 });

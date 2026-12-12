@@ -436,6 +436,40 @@ export class RepoIntelRepository {
       .where(eq(t.fileEdges.repoId, repoId));
   }
 
+  /**
+   * Walk counts the full indexer stamped into `repo_index_state.stats`. Each
+   * field is `null` when absent (no row, or an incremental pass rewrote `stats`).
+   */
+  async getIndexCounts(repoId: string): Promise<{
+    totalCandidates: number | null;
+    bounded: number | null;
+    skippedTooLarge: number | null;
+  }> {
+    const [row] = await this.db
+      .select({ stats: t.repoIndexState.stats })
+      .from(t.repoIndexState)
+      .where(eq(t.repoIndexState.repoId, repoId));
+    const stats = (row?.stats ?? {}) as Record<string, unknown>;
+    const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+    return {
+      totalCandidates: num(stats.totalCandidates),
+      bounded: num(stats.bounded),
+      skippedTooLarge: num(stats.skippedTooLarge),
+    };
+  }
+
+  /** Distinct importing files per imported file (`file_edges`), for files with ≥ 1 importer. */
+  async countImporters(repoId: string): Promise<Array<{ path: string; importers: number }>> {
+    return this.db
+      .select({
+        path: t.fileEdges.toFile,
+        importers: sql<number>`count(distinct ${t.fileEdges.fromFile})::int`,
+      })
+      .from(t.fileEdges)
+      .where(eq(t.fileEdges.repoId, repoId))
+      .groupBy(t.fileEdges.toFile);
+  }
+
   /** `{path, percentile}` for the given paths (smart-diff / run-executor). */
   async getFileRankFor(repoId: string, paths: string[]): Promise<FileRankRow[]> {
     if (paths.length === 0) return [];
