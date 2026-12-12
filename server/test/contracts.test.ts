@@ -15,7 +15,9 @@ import {
   SmartDiff,
   SmartDiffRole,
   Conformance,
-  Onboarding,
+  OnboardingState,
+  OnboardingTour,
+  OnboardingTourStatus,
   EvalRun,
   MemoryItem,
   RunTrace,
@@ -151,18 +153,54 @@ describe('AI contracts parse fixtures', () => {
     expect(SmartDiffRole.safeParse('generated').success).toBe(false);
   });
 
-  it('Conformance / Onboarding / EvalRun / MemoryItem', () => {
+  it('OnboardingState / OnboardingTour (SPEC-03)', () => {
+    const tour = {
+      status: 'partial',
+      reasons: ['bounded'],
+      coverage: { indexed_files: 5000, js_ts_files: 12450, bounded: 7450, index_status: 'full' },
+      indexed_commit: 'abc123',
+      generated_at: '2026-12-12T10:00:00.000Z',
+      dropped_items: 2,
+      sections: {
+        architecture: {
+          stack: { languages: ['TypeScript'], frameworks: ['Next.js'], package_manager: 'pnpm', services: ['postgres'] },
+          folders: [{ path: 'src', files: 4000 }],
+          prose: 'A Next.js app.',
+          diagram: 'flowchart LR\n  A --> B',
+        },
+        critical_paths: [{ path: 'src/app.ts', importers: 12, reason: null }],
+        run_steps: [{ id: 'install', command: 'pnpm install', note: null }],
+        reading_path: [{ path: 'src/app.ts', importers: 12, reason: 'Start here.' }],
+        first_tasks: [{ title: 'Add a test', description: 'Cover app.', paths: ['src/app.ts'] }],
+      },
+    };
+    const state = OnboardingState.parse({ clone: 'ready', stored: true, tour, current_indexed_commit: 'abc123' });
+    expect(state.tour.coverage.js_ts_files).toBe(12450);
+    // A live skeleton has no generation time and may lack Y.
+    expect(
+      OnboardingTour.safeParse({ ...tour, status: 'skeleton', generated_at: null, coverage: { ...tour.coverage, js_ts_files: null } })
+        .success,
+    ).toBe(true);
+    // AC-29: only the four statuses.
+    expect(OnboardingTourStatus.options).toEqual(['complete', 'partial', 'skeleton', 'unavailable']);
+    expect(OnboardingTour.safeParse({ ...tour, status: 'done' }).success).toBe(false);
+    // R12: clone states.
+    expect(OnboardingState.shape.clone.options).toEqual(['ready', 'cloning', 'missing']);
+    // D3: an old-format row (sections array incl. routes_and_apis) is not a tour.
+    expect(
+      OnboardingTour.safeParse({
+        sections: [{ kind: 'routes_and_apis', title: 'T', body: 'b', links: [] }],
+      }).success,
+    ).toBe(false);
+  });
+
+  it('Conformance / EvalRun / MemoryItem', () => {
     expect(() =>
       Conformance.parse({
         spec_id: 's1',
         spec_title: 'Spec',
         items: [{ requirement: 'r', status: 'implemented' }],
         completeness_pct: 80,
-      }),
-    ).not.toThrow();
-    expect(() =>
-      Onboarding.parse({
-        sections: [{ kind: 'architecture', title: 'T', body: 'b', links: [] }],
       }),
     ).not.toThrow();
     expect(() =>
