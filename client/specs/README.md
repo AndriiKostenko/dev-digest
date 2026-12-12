@@ -6,3 +6,5 @@ Read the relevant spec before implementing a feature; update it when behavior ch
 ## Cross-module specs
 - Blast Radius (Overview tab card `BlastRadiusCard`, hook `useBlastRadius`):
   [server/specs/M4-blast-radius.md](../../server/specs/M4-blast-radius.md) steps C1–C4.
+- SPEC-03 Onboarding Generator (`/repos/:repoId/onboarding` tour page, sidebar item, `activeKeyFor` fix):
+  [docs/specs/SPEC-03-onboarding-generator.md](../../docs/specs/SPEC-03-onboarding-generator.md).
