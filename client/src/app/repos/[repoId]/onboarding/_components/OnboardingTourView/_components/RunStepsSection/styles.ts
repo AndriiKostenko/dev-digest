@@ -1,0 +1,46 @@
+import type { CSSProperties } from "react";
+
+/** Co-located styles for RunStepsSection. */
+export const s = {
+  list: { listStyle: "none", margin: 0, padding: 0, display: "flex", flexDirection: "column", gap: 12 } satisfies CSSProperties,
+  step: { display: "flex", alignItems: "flex-start", gap: 12 } satisfies CSSProperties,
+  number: {
+    display: "inline-flex",
+    alignItems: "center",
+    justifyContent: "center",
+    width: 22,
+    height: 22,
+    borderRadius: "50%",
+    background: "var(--accent-bg)",
+    color: "var(--accent-text)",
+    fontSize: 12,
+    fontWeight: 600,
+    flexShrink: 0,
+  } satisfies CSSProperties,
+  text: { flex: 1, minWidth: 0 } satisfies CSSProperties,
+  commandRow: {
+    display: "flex",
+    alignItems: "center",
+    gap: 10,
+    padding: "6px 8px 6px 12px",
+    background: "var(--bg-hover)",
+    border: "1px solid var(--border)",
+    borderRadius: 6,
+  } satisfies CSSProperties,
+  command: { flex: 1, minWidth: 0, fontSize: 13, wordBreak: "break-all", color: "var(--text-primary)" } satisfies CSSProperties,
+  copy: {
+    display: "inline-flex",
+    alignItems: "center",
+    gap: 6,
+    padding: "3px 8px",
+    border: "1px solid var(--border)",
+    borderRadius: 5,
+    background: "var(--bg-elevated)",
+    color: "var(--text-secondary)",
+    fontSize: 12,
+    cursor: "pointer",
+    flexShrink: 0,
+  } satisfies CSSProperties,
+  note: { fontSize: 12.5, color: "var(--text-secondary)", marginTop: 4 } satisfies CSSProperties,
+  muted: { margin: 0, fontSize: 13, color: "var(--text-muted)" } satisfies CSSProperties,
+} as const;
