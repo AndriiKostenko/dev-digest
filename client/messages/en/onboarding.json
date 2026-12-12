@@ -1,17 +1,93 @@
 {
   "title": "Onboarding Tour",
-  "sections": "Sections",
-  "sectionCount": "{count} sections",
-  "regenerate": "Regenerate",
-  "regenerating": "Regenerating…",
-  "unknownError": "Unknown error",
-  "generate": {
-    "title": "Generate onboarding tour",
-    "body": "DevDigest indexes the repo and specs, then writes a 5-section guided tour: overview, architecture, key modules, getting started, and conventions & gotchas.",
-    "cta": "Generate onboarding tour",
-    "generating": "Generating…"
+  "loadError": "Couldn’t load the onboarding tour",
+  "header": {
+    "crumbLabel": "Breadcrumb",
+    "repoFallback": "repo",
+    "titlePrefix": "Onboarding for",
+    "coverage": "Indexed {indexed, number} of {total, number} JS/TS source files",
+    "coverageUnknownTotal": "Indexed {indexed, number} JS/TS source files",
+    "generated": "Generated {time}",
+    "notGenerated": "Not generated yet",
+    "generate": "Generate",
+    "regenerate": "Regenerate",
+    "generating": "Generating…",
+    "shareLink": "Share link",
+    "linkCopied": "Link copied",
+    "copyFailed": "Couldn’t copy to the clipboard"
   },
-  "loadError": {
-    "title": "Couldn’t load the onboarding tour"
+  "status": {
+    "partialTitle": "Partial tour",
+    "unavailable": "Model unavailable: showing facts only",
+    "skeleton": "Showing facts from the index. Generate the tour to add explanations and first tasks.",
+    "generateFailed": "Generation failed: {message}",
+    "stale": "The index changed since this tour was generated",
+    "staleAction": "Regenerate",
+    "dropped": "{count, plural, one {# item from the model was dropped because it named a path or script that does not exist.} other {# items from the model were dropped because they named paths or scripts that do not exist.}}"
+  },
+  "reasons": {
+    "bounded": "Partial: {indexed, number} of {total, number} JS/TS files indexed",
+    "boundedUnknownTotal": "Partial: the indexer stopped at {indexed, number} JS/TS files",
+    "index_not_full": "The index is not complete",
+    "no_supported_files": "No JS/TS source files are indexed",
+    "index_disabled": "The repository index is turned off",
+    "not_indexed": "Not indexed yet"
+  },
+  "clone": {
+    "cloningTitle": "Clone in progress",
+    "cloningBody": "DevDigest is cloning this repository. The tour appears when the clone is ready.",
+    "missingTitle": "Clone missing",
+    "missingBody": "There is no local clone of this repository. Resync to clone it again.",
+    "resync": "Resync",
+    "resyncing": "Resyncing…"
+  },
+  "nav": {
+    "label": "On this page"
+  },
+  "sections": {
+    "architecture": "Architecture overview",
+    "critical_paths": "Critical paths",
+    "run_steps": "How to run locally",
+    "reading_path": "Guided reading path",
+    "first_tasks": "First tasks"
+  },
+  "card": {
+    "expand": "Expand {title}",
+    "collapse": "Collapse {title}"
+  },
+  "architecture": {
+    "stack": "Stack",
+    "languages": "Languages",
+    "frameworks": "Frameworks",
+    "packageManager": "Package manager",
+    "services": "Container services",
+    "none": "None detected",
+    "folders": "Top-level folders",
+    "folderFiles": "{count, plural, one {# indexed file} other {# indexed files}}",
+    "noFolders": "No indexed folders",
+    "diagram": "How the main parts connect"
+  },
+  "paths": {
+    "importedBy": "Imported by {count, plural, one {# indexed file} other {# indexed files}}",
+    "open": "Open",
+    "openLabel": "Open {path} on GitHub",
+    "empty": "No ranked files in the index"
+  },
+  "run": {
+    "copy": "Copy",
+    "copyLabel": "Copy command: {command}",
+    "copied": "Copied",
+    "empty": "No run scripts found in this repository"
+  },
+  "reading": {
+    "note": "Ranked by import graph; recent churn unavailable",
+    "stepLabel": "Step {n}",
+    "empty": "Reading path needs a JS/TS index"
+  },
+  "tasks": {
+    "needsTour": "First tasks need a generated tour",
+    "generate": "Generate",
+    "empty": "No first tasks were proposed",
+    "touches": "Touches"
   }
 }
