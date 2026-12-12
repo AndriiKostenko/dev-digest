@@ -37,6 +37,7 @@ import type {
 import { parseUnifiedDiff } from './git/diff-parser.js';
 import type { ArchiveEntry, ArchiveReader } from './archive/index.js';
 import type { DocumentEntry, DocumentListOptions, DocumentListing, DocumentSource } from './documents/index.js';
+import type { CloneRootEntry, CloneRootReader } from './clone-root/index.js';
 
 /**
  * Deterministic MOCK adapters for tests/dev — NO real network. Each mirrors the
@@ -423,5 +424,41 @@ export class MockDocumentSource implements DocumentSource {
   }
   async resolvesInside(_root: string, rel: string): Promise<boolean> {
     return !this.outside.has(rel);
+  }
+}
+
+// ---------- Mock CloneRootReader ----------
+/** One mock clone root: root-level files (name → text), directories and symlink names. */
+export interface MockCloneRootFixture {
+  files?: Record<string, string>;
+  dirs?: string[];
+  /** Root entries that are symlinks: never listed, never read. */
+  symlinks?: string[];
+}
+
+/** In-memory clone roots keyed by root path. Records reads. */
+export class MockCloneRoot implements CloneRootReader {
+  readonly reads: string[] = [];
+  constructor(private roots: Record<string, MockCloneRootFixture> = {}) {}
+  async exists(root: string): Promise<boolean> {
+    return root in this.roots;
+  }
+  async listRoot(root: string): Promise<CloneRootEntry[]> {
+    const fx = this.roots[root];
+    if (!fx) return [];
+    const links = new Set(fx.symlinks ?? []);
+    const entries: CloneRootEntry[] = [
+      ...Object.keys(fx.files ?? {}).map((name) => ({ name, dir: false })),
+      ...(fx.dirs ?? []).map((name) => ({ name, dir: true })),
+    ].filter((e) => !links.has(e.name));
+    return entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+  }
+  async read(root: string, name: string, maxBytes: number): Promise<string | null> {
+    this.reads.push(name);
+    const fx = this.roots[root];
+    if (!fx || (fx.symlinks ?? []).includes(name)) return null;
+    const text = fx.files?.[name];
+    if (text === undefined) return null;
+    return Buffer.byteLength(text, 'utf8') > maxBytes ? null : text;
   }
 }

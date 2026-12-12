@@ -34,8 +34,10 @@ import type {
   BlastChangedSymbol,
   BlastResult,
   FileRankRow,
+  IndexCoverage,
   IndexResult,
   IndexState,
+  RankedFile,
   RefRow,
   RepoIntel,
   RepoMapResult,
@@ -54,6 +56,14 @@ import {
 } from './constants.js';
 import { runFullIndex, type IndexPayload } from './pipeline/full.js';
 import { runIncremental } from './pipeline/incremental.js';
+import { walkClone } from './pipeline/walk.js';
+
+/** Walk counts behind `IndexCoverage` (raw, as the indexer stamps them into `stats`). */
+interface WalkCounts {
+  totalCandidates: number;
+  bounded: number;
+  skippedTooLarge: number;
+}
 
 /**
  * GLOBALS allowlist — common JS/TS builtins + runtime that appear as bare
@@ -100,6 +110,11 @@ const PHANTOM_GLOBALS_ALLOWLIST: ReadonlySet<string> = new Set([
 
 export class RepoIntelService implements RepoIntel {
   private readonly repo: RepoIntelRepository;
+  /**
+   * Clone recounts for `getIndexCoverage`, one entry per repo, valid only for the
+   * `lastIndexedSha` it was counted at (R4: a GET never walks the clone).
+   */
+  private readonly coverageMemo = new Map<string, { sha: string; counts: WalkCounts }>();
 
   constructor(private container: Container) {
     this.repo = new RepoIntelRepository(container.db);
@@ -202,6 +217,80 @@ export class RepoIntelService implements RepoIntel {
       degraded: true,
       degradedReason: 'no_data',
     };
+  }
+
+  /**
+   * Index coverage for honest status reporting (onboarding, D5). Reads the walk
+   * counts from `stats`; when an incremental pass dropped them, uses the memo for
+   * the current `lastIndexedSha`, and only with `opts.recount` walks the clone
+   * read-only (A3, R4). X = min(filesIndexed, Y), Y = candidates − too-large (R7).
+   */
+  async getIndexCoverage(repoId: string, opts: { recount?: boolean } = {}): Promise<IndexCoverage> {
+    const unknown = { totalCandidates: null, bounded: null, skippedTooLarge: null };
+    if (!this.container.config.repoIntelEnabled) {
+      return { enabled: false, status: null, lastIndexedSha: null, filesIndexed: 0, ...unknown };
+    }
+    const state = await this.repo.tryGetIndexState(repoId);
+    if (!state) {
+      return { enabled: true, status: null, lastIndexedSha: null, filesIndexed: 0, ...unknown };
+    }
+    // The synthetic "never indexed" SHA is '' (R11).
+    const sha = state.lastIndexedSha === '' ? null : state.lastIndexedSha;
+
+    let counts: WalkCounts | null = null;
+    try {
+      const stamped = await this.repo.getIndexCounts(repoId);
+      if (
+        stamped.totalCandidates !== null &&
+        stamped.bounded !== null &&
+        stamped.skippedTooLarge !== null
+      ) {
+        counts = {
+          totalCandidates: stamped.totalCandidates,
+          bounded: stamped.bounded,
+          skippedTooLarge: stamped.skippedTooLarge,
+        };
+      }
+    } catch {
+      // Stats unreadable: fall through to the memo / recount.
+    }
+    if (!counts && sha) counts = await this.recountCoverage(repoId, sha, opts.recount === true);
+
+    if (!counts) {
+      return { enabled: true, status: state.status, lastIndexedSha: sha, filesIndexed: state.filesIndexed, ...unknown };
+    }
+    const indexable = Math.max(0, counts.totalCandidates - counts.skippedTooLarge);
+    return {
+      enabled: true,
+      status: state.status,
+      lastIndexedSha: sha,
+      // Incremental passes add their slice to files_indexed, so it can over-count.
+      filesIndexed: Math.min(state.filesIndexed, indexable),
+      totalCandidates: indexable,
+      bounded: counts.bounded,
+      skippedTooLarge: counts.skippedTooLarge,
+    };
+  }
+
+  /** Memoised clone walk counts for `(repoId, sha)`; walks only when `allowWalk`. */
+  private async recountCoverage(repoId: string, sha: string, allowWalk: boolean): Promise<WalkCounts | null> {
+    const memo = this.coverageMemo.get(repoId);
+    if (memo && memo.sha === sha) return memo.counts;
+    if (!allowWalk) return null;
+    const repo = await this.repo.getRepoBasics(repoId);
+    if (!repo?.clonePath) return null;
+    try {
+      const { stats } = await walkClone(repo.clonePath);
+      const counts: WalkCounts = {
+        totalCandidates: stats.totalCandidates,
+        bounded: stats.bounded,
+        skippedTooLarge: stats.skippedTooLarge,
+      };
+      this.coverageMemo.set(repoId, { sha, counts });
+      return counts;
+    } catch {
+      return null;
+    }
   }
 
   // -------------------------------------------------------------------------
@@ -700,7 +789,32 @@ export class RepoIntelService implements RepoIntel {
     }
     return paths;
   }
+
+  /**
+   * Every ranked file, rank DESC (path ASC on ties), with how many indexed files
+   * import it and whether `isJunkPath` excludes it from samples (D3, R4 of the
+   * plan's recommendations: consumers reuse `excluded` instead of copying the filter).
+   */
+  async getRankedFiles(repoId: string): Promise<RankedFile[]> {
+    if (!this.container.config.repoIntelEnabled) return [];
+    const [ranked, importerRows] = await Promise.all([
+      this.repo.getRankedPaths(repoId, RANKED_FILES_LIMIT),
+      this.repo.countImporters(repoId),
+    ]);
+    const importersOf = new Map(importerRows.map((r) => [r.path, r.importers]));
+    return ranked
+      .map((r) => ({
+        path: r.path,
+        rank: r.rank,
+        importers: importersOf.get(r.path) ?? 0,
+        excluded: isJunkPath(r.path),
+      }))
+      .sort((a, b) => b.rank - a.rank || (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+  }
 }
+
+/** Upper bound on rows `getRankedFiles` reads (same bound `getCriticalPaths` uses). */
+const RANKED_FILES_LIMIT = 100_000;
 
 /** How many top-ranked files seed `getCriticalPaths` dependency chains. */
 const CRITICAL_PATH_ROOTS = 5;

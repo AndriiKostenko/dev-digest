@@ -130,6 +130,38 @@ export interface RepoMapResult {
 }
 
 /**
+ * Index coverage for honest status reporting (onboarding, D5). Counts come from
+ * `repo_index_state.stats`; when an incremental pass rewrote `stats` without the
+ * walk counts, the facade may recount the clone (see `getIndexCoverage`).
+ */
+export interface IndexCoverage {
+  /** `config.repoIntelEnabled`. When false every other field is empty. */
+  enabled: boolean;
+  /** Persisted index status; `null` when the repo was never indexed. */
+  status: IndexStatus | null;
+  /** `null` when the repo was never indexed (never the synthetic `''`). */
+  lastIndexedSha: string | null;
+  /** Indexed JS/TS files, capped at `totalCandidates` when that is known. */
+  filesIndexed: number;
+  /** JS/TS files in the clone the indexer could index (too-large files subtracted); `null` = unknown. */
+  totalCandidates: number | null;
+  /** Candidates left out because the walk hit MAX_INDEXED_FILES; `null` = unknown. */
+  bounded: number | null;
+  /** Candidates left out because they exceed MAX_FILE_SIZE; `null` = unknown. */
+  skippedTooLarge: number | null;
+}
+
+/** One ranked file for rank-driven samples (onboarding reading/critical paths). */
+export interface RankedFile {
+  path: string;
+  rank: number;
+  /** Distinct indexed files that import this one (`file_edges`). */
+  importers: number;
+  /** Test/config/migration/declaration path (`isJunkPath`). */
+  excluded: boolean;
+}
+
+/**
  * The facade. Studio (T2+) serves reads purely from the Postgres cache; T1 and
  * CI may parse diff-scoped on the hot path. Indexing runs through
  * JobRunner handlers in studio, inline in the CI runner.
@@ -142,6 +174,12 @@ export interface RepoIntel {
   refreshIndex(repoId: string): Promise<IndexResult>;
   /** Current index state — ALWAYS works, even degraded. */
   getIndexState(repoId: string): Promise<IndexState>;
+  /**
+   * Coverage numbers for the index. `opts.recount` allows a read-only walk of the
+   * clone when `stats` lack the walk counts; the result is memoised per
+   * `(repoId, lastIndexedSha)`, and without `recount` only the memo is used.
+   */
+  getIndexCoverage(repoId: string, opts?: { recount?: boolean }): Promise<IndexCoverage>;
 
   // --- Reads --------------------------------------------------------------
   getBlastRadius(repoId: string, changedFiles: string[]): Promise<BlastResult>;
@@ -169,4 +207,6 @@ export interface RepoIntel {
     opts?: { exclude?: string[] },
   ): Promise<string[]>;
   getCriticalPaths(repoId: string): Promise<string[][]>;
+  /** Every ranked file, rank DESC, with importer counts and the junk flag; `[]` when the flag is off. */
+  getRankedFiles(repoId: string): Promise<RankedFile[]>;
 }
