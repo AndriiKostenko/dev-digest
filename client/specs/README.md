@@ -8,3 +8,4 @@ Read the relevant spec before implementing a feature; update it when behavior ch
   [server/specs/M4-blast-radius.md](../../server/specs/M4-blast-radius.md) steps C1–C4.
 - SPEC-03 Onboarding Generator (`/repos/:repoId/onboarding` tour page, sidebar item, `activeKeyFor` fix):
   [docs/specs/SPEC-03-onboarding-generator.md](../../docs/specs/SPEC-03-onboarding-generator.md).
+- SPEC-04 PR Brief (Overview tab summary card, Risk areas, Review focus; Files changed ?file= focus): [docs/specs/SPEC-04-pr-brief.md](../../docs/specs/SPEC-04-pr-brief.md).
