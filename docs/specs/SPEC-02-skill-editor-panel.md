@@ -22,8 +22,8 @@ modal, and the Context rows do not match the design.
   the Context tab (answered by the user).
 - Non-goal: the Preview, Evals, Stats and Versions tabs and the "Run on evals" button shown in design 6; a later
   spec (answered by the user).
-- Non-goal: moving Delete, the enabled toggle or version history out of `SkillPreviewDrawer`; they stay there
-  (answered by the user).
+- ~~Non-goal: moving Delete, the enabled toggle or version history out of `SkillPreviewDrawer`; they stay there
+  (answered by the user).~~ Superseded by Amendment 1: the drawer is removed.
 - Non-goal: a create form inside the panel; creation stays in the modal (answered by the user).
 - Non-goal: attaching documents to a skill before its first save; Context stays edit-only (answered by the user).
 - Non-goal: any server, contract or reviewer-core change; attachment storage, APIs and run injection stay as in
@@ -57,7 +57,7 @@ Route, layout and selection
 - **AC-9** The `/skills/<id>` breadcrumb shall link "Skills" to `/skills`. [Verify: unit]
 
 Entry points
-- **AC-10** WHEN the user presses Edit in `SkillPreviewDrawer`, the client shall open `/skills/<id>?tab=config`.
+- **AC-10** (superseded by AC-33) WHEN the user presses Edit in `SkillPreviewDrawer`, the client shall open `/skills/<id>?tab=config`.
   [Verify: unit]
 - **AC-11** The skill editor modal shall only create skills; it shall have no edit mode and no tabs.
   [Verify: unit]
@@ -213,3 +213,24 @@ devdigest-mcp was not called; the change is client-only and touches no conventio
 
 ## Open questions
 None.
+
+## Amendment 1 (2026-12-12): open the editor from the card, like agents
+When the user checked the feature in the app, the Context tab was not discoverable: a card on `/skills` opened
+`SkillPreviewDrawer`, and the editor with Config and Context was reachable only through the drawer's Edit
+button. On `/agents` a card opens `/agents/<id>` directly. The user asked for the same behaviour and chose
+"like agents" for the drawer's Delete and version history (answered by the user, 2026-12-12).
+
+- **AC-33** WHEN the user clicks a skill card on `/skills` (or presses Enter or Space on it), the client shall open
+  `/skills/<id>?tab=config`. Replaces AC-10; `SkillPreviewDrawer` is removed. AC-27's e2e path is card → panel.
+  [Verify: unit, e2e]
+- **AC-34** Each skill card on `/skills` and in the `/skills/<id>` list shall show the global enabled switch and a
+  trash button named "Delete <name>", as agent cards do. [Verify: unit]
+- **AC-35** WHEN the user presses a card's trash button and confirms "Delete skill "<name>"? …", the client shall
+  delete the skill and show the toast "Skill "<name>" deleted."; WHEN the user cancels, nothing is deleted.
+  [Verify: unit]
+- **AC-36** WHEN the deleted skill is the one open in `/skills/<id>`, the client shall open `/skills`.
+  [Verify: unit]
+- **AC-37** WHILE the open skill's source is `imported_file`, the Config tab shall show the note "Imported from a
+  file: someone else's instructions. Read the body before you enable it." (moved from the drawer). A skill
+  imported from a file opens `/skills/<newId>?tab=config`. [Verify: unit]
+- Non-goal: a UI for version history; it returns with the Versions tab (Non-goals above). The versions API stays.

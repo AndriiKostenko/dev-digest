@@ -1,6 +1,6 @@
-/* SkillCard — one skill card: name, type, description, global enabled switch. Used by the Skills
-   grid (/skills, opens the preview drawer) and the editor's skill list (/skills/[id]).
-   A click (or Enter/Space) calls `onOpen`. */
+/* SkillCard — one skill card: name, type, description, global enabled switch and delete, like
+   AgentCard. Used by the Skills grid (/skills) and the editor's skill list (/skills/[id]); both open
+   the /skills/[id] editor. A click (or Enter/Space) calls `onOpen`. */
 "use client";
 
 import React from "react";
@@ -16,11 +16,16 @@ export function SkillCard({
   active,
   onOpen,
   onToggle,
+  onDelete,
+  deleting = false,
 }: {
   skill: Skill;
   active?: boolean;
   onOpen?: () => void;
   onToggle?: (enabled: boolean) => void;
+  /** Shows the trash button; the caller confirms and deletes (useConfirmDeleteSkill). */
+  onDelete?: () => void;
+  deleting?: boolean;
 }) {
   const t = useTranslations("skills");
   const color = skillTypeColor(skill.type);
@@ -59,6 +64,22 @@ export function SkillCard({
               label={t("card.enabledToggle", { name: skill.name })}
             />
           </div>
+        )}
+        {onDelete && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onDelete();
+            }}
+            onKeyDown={(e) => e.stopPropagation()}
+            disabled={deleting}
+            title={t("card.delete", { name: skill.name })}
+            aria-label={t("card.delete", { name: skill.name })}
+            style={s.deleteButton(deleting)}
+          >
+            <Icon.Trash size={14} style={deleting ? s.spin : undefined} />
+          </button>
         )}
       </div>
       <div style={s.description}>{skill.description || t("card.noDescription")}</div>

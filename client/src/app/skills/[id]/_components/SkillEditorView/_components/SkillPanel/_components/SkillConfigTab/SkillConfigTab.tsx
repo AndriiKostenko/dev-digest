@@ -10,6 +10,7 @@ import { Button } from "@devdigest/ui";
 import type { Skill } from "@devdigest/shared";
 import { useUpdateSkill } from "@/lib/hooks/skills";
 import { useToast } from "@/lib/toast";
+import { isImported } from "@/app/skills/helpers";
 import { SkillFormFields } from "@/components/skills/SkillFormFields";
 import { cleanDraft, isDraftValid, toDraft, type SkillDraft } from "@/components/skills/SkillFormFields/helpers";
 import { s } from "./styles";
@@ -82,6 +83,11 @@ export function SkillConfigTab({
 
   return (
     <div style={s.wrap} data-testid="skill-config">
+      {isImported(skill.source) && (
+        <div role="note" style={s.notice}>
+          {t("editor.importedNotice")}
+        </div>
+      )}
       <SkillFormFields value={draft} onChange={change} bodyHint={t("editor.bodyHintEdit")} />
       <div style={s.footer}>
         {update.error && (

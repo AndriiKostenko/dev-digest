@@ -1,6 +1,7 @@
 /* SkillEditorView — /skills/[id] (SPEC-02): the skills list on the left, the selected skill's editor
    panel on the right. The selection lives in the path and the tab in ?tab=. Leaving the Config tab
-   (another tab or another skill) with unsaved edits asks for confirmation first. */
+   (another tab or another skill) with unsaved edits asks for confirmation first. Like /agents/[id],
+   the list cards carry the enabled switch and delete; deleting the open skill returns to /skills. */
 "use client";
 
 import React from "react";
@@ -10,8 +11,9 @@ import { useTranslations } from "next-intl";
 import { ErrorState, Skeleton } from "@devdigest/ui";
 import { AppShell } from "@/components/app-shell";
 import { SkillCard } from "@/app/skills/_components/SkillCard";
+import { useConfirmDeleteSkill } from "@/app/skills/_components/SkillCard/useConfirmDeleteSkill";
 import { ApiError } from "@/lib/api";
-import { useSkill, useSkills } from "@/lib/hooks/skills";
+import { useSkill, useSkills, useUpdateSkill } from "@/lib/hooks/skills";
 import { SkillPanel } from "./_components/SkillPanel";
 import { LIST_SKELETON_ROWS, type SkillTab } from "./constants";
 import { parseTab, skillHref } from "./helpers";
@@ -26,6 +28,10 @@ export function SkillEditorView() {
 
   const skills = useSkills();
   const skill = useSkill(id);
+  const update = useUpdateSkill();
+  const { remove, deletingId } = useConfirmDeleteSkill((deleted) => {
+    if (deleted.id === id) router.push("/skills");
+  });
   // Whether the Config tab holds edits that differ from the saved skill.
   const [dirty, setDirty] = React.useState(false);
 
@@ -65,7 +71,15 @@ export function SkillEditorView() {
     list = <ErrorState body={t("page.loadError")} onRetry={() => void skills.refetch()} />;
   } else {
     list = (skills.data ?? []).map((sk) => (
-      <SkillCard key={sk.id} skill={sk} active={sk.id === id} onOpen={() => selectSkill(sk.id)} />
+      <SkillCard
+        key={sk.id}
+        skill={sk}
+        active={sk.id === id}
+        onOpen={() => selectSkill(sk.id)}
+        onToggle={(enabled) => update.mutate({ id: sk.id, patch: { enabled } })}
+        onDelete={() => remove(sk)}
+        deleting={deletingId === sk.id}
+      />
     ));
   }
 

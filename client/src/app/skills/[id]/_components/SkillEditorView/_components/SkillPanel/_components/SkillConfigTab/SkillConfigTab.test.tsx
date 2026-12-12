@@ -49,6 +49,13 @@ function setup(put: (body: unknown) => RouteResult) {
 const save = () => screen.getByRole("button", { name: "Save skill" });
 
 describe("SkillConfigTab", () => {
+  it("warns that an imported skill holds someone else's instructions, and only for imported skills", () => {
+    const { openSkill } = setup(() => ({ body: SKILL }));
+    expect(screen.queryByRole("note")).not.toBeInTheDocument();
+    openSkill({ ...SKILL, id: "sk2", source: "imported_file" });
+    expect(screen.getByRole("note")).toHaveTextContent("Imported from a file: someone else's instructions.");
+  });
+
   it("shows the skill in the form, saves a changed body and shows the new version", async () => {
     const { api, onDirtyChange } = setup((body) => ({ body: { ...SKILL, ...(body as object), version: 3 } }));
     expect(screen.getByLabelText("Name")).toHaveValue("layering-rules");

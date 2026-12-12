@@ -1,6 +1,6 @@
-/* /skills — Skills Lab list (M3): a card grid with search, global enabled switches,
-   a side preview, and "Add Skill" → Create skill / Import from file. Edit in the preview and a
-   new skill open the /skills/[id] editor panel (SPEC-02). */
+/* /skills — Skills Lab list (M3): a card grid with search, global enabled switches, delete, and
+   "Add Skill" → Create skill / Import from file. Like /agents, a card opens the /skills/[id]
+   editor panel (Config, Context); a new skill opens it on Context (SPEC-02). */
 "use client";
 
 import React from "react";
@@ -10,9 +10,9 @@ import { Button, Dropdown, EmptyState, ErrorState, Icon, Skeleton } from "@devdi
 import { AppShell } from "@/components/app-shell";
 import { useSkills, useUpdateSkill } from "@/lib/hooks/skills";
 import { SkillCard } from "@/app/skills/_components/SkillCard";
+import { useConfirmDeleteSkill } from "@/app/skills/_components/SkillCard/useConfirmDeleteSkill";
 import { ImportSkillModal } from "./_components/ImportSkillModal";
 import { SkillEditorModal } from "./_components/SkillEditorModal";
-import { SkillPreviewDrawer } from "./_components/SkillPreviewDrawer";
 import { filterSkills } from "./helpers";
 import { s } from "./styles";
 
@@ -21,15 +21,14 @@ export function SkillsListView() {
   const router = useRouter();
   const { data: skills, isLoading, isError, refetch } = useSkills();
   const update = useUpdateSkill();
+  const { remove, deletingId } = useConfirmDeleteSkill();
   const [search, setSearch] = React.useState("");
-  const [previewId, setPreviewId] = React.useState<string | null>(null);
   const [creating, setCreating] = React.useState(false);
   const [importing, setImporting] = React.useState(false);
 
   const all = skills ?? [];
   const list = filterSkills(all, search);
-  // Read the previewed skill from the list so edits and toggles show at once.
-  const previewed = previewId ? all.find((sk) => sk.id === previewId) : undefined;
+  const openSkill = (id: string) => router.push(`/skills/${id}?tab=config`);
 
   const openCreate = () => setCreating(true);
 
@@ -41,14 +40,7 @@ export function SkillsListView() {
           onSaved={(sk) => router.push(`/skills/${sk.id}?tab=context`)}
         />
       )}
-      {importing && <ImportSkillModal onClose={() => setImporting(false)} onSaved={(sk) => setPreviewId(sk.id)} />}
-      {previewed && !creating && (
-        <SkillPreviewDrawer
-          skill={previewed}
-          onClose={() => setPreviewId(null)}
-          onEdit={() => router.push(`/skills/${previewed.id}?tab=config`)}
-        />
-      )}
+      {importing && <ImportSkillModal onClose={() => setImporting(false)} onSaved={(sk) => openSkill(sk.id)} />}
 
       <div style={s.page}>
         <div style={s.header}>
@@ -107,9 +99,10 @@ export function SkillsListView() {
               <SkillCard
                 key={sk.id}
                 skill={sk}
-                active={sk.id === previewId}
-                onOpen={() => setPreviewId(sk.id)}
+                onOpen={() => openSkill(sk.id)}
                 onToggle={(enabled) => update.mutate({ id: sk.id, patch: { enabled } })}
+                onDelete={() => remove(sk)}
+                deleting={deletingId === sk.id}
               />
             ))}
           </div>

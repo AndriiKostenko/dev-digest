@@ -18,6 +18,8 @@ The Context tab attaches repo documents to the skill; the server side is in
 ## Layout and states
 
 - Left: `SkillCard` items (`src/app/skills/_components/SkillCard`), the one matching the path id is `active`.
+  Each card has the global enabled switch and a trash button, as on `/agents/<id>`. Deleting the open skill
+  returns to `/skills`.
   While `useSkills` loads, four skeleton cards show. If it fails, the list shows an error state with retry
   and the panel stays usable.
 - Right: `SkillPanel` with a skeleton while the skill loads, then the header and tabs.
@@ -27,7 +29,9 @@ The Context tab attaches repo documents to the skill; the server side is in
 
 ## Config tab
 
-`SkillConfigTab` shows `SkillFormFields` (name, description, type, body) and Save.
+`SkillConfigTab` shows `SkillFormFields` (name, description, type, body) and Save. An imported skill
+(`source: imported_file`) shows a note above the form: "Imported from a file: someone else's instructions.
+Read the body before you enable it."
 
 - Save is disabled while the draft is invalid or a save is pending.
 - A successful save calls `useUpdateSkill` and shows the toast "Skill saved (v<n>)." with the returned version.
@@ -57,7 +61,11 @@ Skill rows (`AttachRow` with `variant="skill"`):
 
 ## Entry points
 
-- `SkillPreviewDrawer` Edit opens `/skills/<id>?tab=config`.
+- A card on `/skills` opens `/skills/<id>?tab=config`, like an agent card on `/agents`. There is no preview
+  drawer.
 - `SkillEditorModal` only creates skills. After a successful create, `SkillsListView` opens
   `/skills/<newId>?tab=context`. A failed create keeps the modal open and does not navigate.
-- Delete, the enabled toggle and version history stay in the drawer.
+- A skill imported from a file opens `/skills/<newId>?tab=config`.
+- Delete (trash on the card, `useConfirmDeleteSkill`): `window.confirm`, then `DELETE /skills/:id` and the toast
+  "Skill "<name>" deleted.".
+- Version history has no UI until the Versions tab (SPEC-02 Non-goals); `GET /skills/:id/versions` is unchanged.

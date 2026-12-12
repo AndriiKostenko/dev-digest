@@ -46,6 +46,8 @@ const q = vi.hoisted(() => ({
   skills: null as unknown,
   skill: null as unknown,
   skillIds: [] as (string | null | undefined)[],
+  updates: [] as unknown[],
+  deleted: [] as string[],
 }));
 
 // NFR-2: the view reads only the skill, the skills list and the skill's context (documents + attachments).
@@ -55,7 +57,20 @@ vi.mock("@/lib/hooks/skills", () => ({
     q.skillIds.push(id);
     return q.skill;
   },
-  useUpdateSkill: () => ({ mutateAsync: vi.fn(), isPending: false, error: null }),
+  useUpdateSkill: () => ({
+    mutate: (v: unknown) => q.updates.push(v),
+    mutateAsync: vi.fn(),
+    isPending: false,
+    error: null,
+  }),
+  // A delete that succeeds at once.
+  useDeleteSkill: () => ({
+    mutate: (id: string, opts?: { onSuccess?: () => void }) => {
+      q.deleted.push(id);
+      opts?.onSuccess?.();
+    },
+    isPending: false,
+  }),
 }));
 vi.mock("@/lib/hooks/project-context", () => ({
   useContextDocuments: () => ({ data: { files: [] }, isLoading: false, isError: false, error: null, refetch: vi.fn() }),
@@ -89,6 +104,8 @@ beforeEach(() => {
   q.skills = ok(SKILLS);
   q.skill = ok(SKILLS[0]);
   q.skillIds = [];
+  q.updates = [];
+  q.deleted = [];
   vi.stubGlobal("fetch", fetchSpy);
 });
 
@@ -215,6 +232,35 @@ describe("SkillEditorView", () => {
     fireEvent.click(card("mocking-discipline"));
     expect(confirm).not.toHaveBeenCalled();
     expect(nav.push).toHaveBeenCalledWith("/skills/s2?tab=config");
+  });
+
+  it("flips a skill's enabled switch from the list without opening it, like the agent list", () => {
+    renderView();
+    fireEvent.click(screen.getByRole("switch", { name: "Enable mocking-discipline for all agents" }));
+    expect(q.updates).toEqual([{ id: "s2", patch: { enabled: false } }]);
+    expect(nav.push).not.toHaveBeenCalled();
+  });
+
+  it("deletes a skill from the list after confirmation; deleting the open skill returns to /skills", async () => {
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+    renderView();
+    fireEvent.click(screen.getByRole("button", { name: "Delete mocking-discipline" }));
+    expect(q.deleted).toEqual(["s2"]);
+    expect(nav.push).not.toHaveBeenCalled();
+    expect(await screen.findByText('Skill "mocking-discipline" deleted.')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Delete test-branch-coverage" }));
+    expect(confirm).toHaveBeenCalledTimes(2);
+    expect(q.deleted).toEqual(["s2", "s1"]);
+    expect(nav.push).toHaveBeenCalledWith("/skills");
+  });
+
+  it("deletes nothing when the delete confirmation is cancelled", () => {
+    vi.spyOn(window, "confirm").mockReturnValue(false);
+    renderView();
+    fireEvent.click(screen.getByRole("button", { name: "Delete test-branch-coverage" }));
+    expect(q.deleted).toEqual([]);
+    expect(nav.push).not.toHaveBeenCalled();
   });
 
   it("shows skeletons while the list and the skill load", () => {

@@ -82,22 +82,33 @@ describe("SkillsListView", () => {
     await waitFor(() => expect(api.writes()).toEqual([{ method: "PUT", path: "/skills/s1", body: { enabled: false } }]));
   });
 
-  it("opens the preview drawer with the body and version history", async () => {
-    mockFetch({
-      "GET /skills": () => ({ body: SKILLS }),
-      "GET /skills/s1/versions": () => ({
-        body: [{ skill_id: "s1", version: 1, body: "# Branch coverage", created_at: "2026-11-01T10:00:00Z" }],
-      }),
-    });
+  it("opens the skill editor on the Config tab from a card, like an agent card", async () => {
+    mockFetch({ "GET /skills": () => ({ body: SKILLS }) });
     renderView();
     fireEvent.click(await screen.findByText("test-branch-coverage"));
-    const drawer = await screen.findByTestId("skill-preview");
-    expect(within(drawer).getByText("Version history")).toBeInTheDocument();
-    expect(within(drawer).getByRole("heading", { name: "Branch coverage" })).toBeInTheDocument();
-    expect(await within(drawer).findByText(/Nov 1, 2026/)).toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
     expect(push).toHaveBeenCalledWith("/skills/s1?tab=config");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("deletes a skill from its card after confirmation and stays on the list", async () => {
+    const confirm = vi.spyOn(window, "confirm").mockReturnValueOnce(false).mockReturnValueOnce(true);
+    const api = mockFetch({
+      "GET /skills": () => ({ body: SKILLS }),
+      "DELETE /skills/s2": () => ({ body: { ok: true } }),
+    });
+    renderView();
+    const trash = await screen.findByRole("button", { name: "Delete mocking-discipline" });
+    fireEvent.click(trash);
+    expect(confirm).toHaveBeenLastCalledWith(
+      'Delete skill "mocking-discipline"? It is removed from every agent. This cannot be undone.',
+    );
+    expect(api.writes()).toEqual([]);
+
+    fireEvent.click(trash);
+    await waitFor(() => expect(api.writes()).toEqual([{ method: "DELETE", path: "/skills/s2" }]));
+    expect(await screen.findByText('Skill "mocking-discipline" deleted.')).toBeInTheDocument();
+    expect(push).not.toHaveBeenCalled();
+    confirm.mockRestore();
   });
 
   it("creates a skill from the Add Skill menu and opens its Context tab", async () => {
