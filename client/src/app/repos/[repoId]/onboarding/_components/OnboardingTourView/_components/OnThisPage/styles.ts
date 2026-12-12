@@ -3,7 +3,11 @@ import type { CSSProperties } from "react";
 const link = {
   display: "block",
   padding: "6px 10px",
-  borderLeft: "2px solid var(--border)",
+  // Longhands only: linkActive overrides the colour, and React warns when a shorthand
+  // (borderLeft) and its longhand (borderLeftColor) are mixed across re-renders.
+  borderLeftWidth: 2,
+  borderLeftStyle: "solid",
+  borderLeftColor: "var(--border)",
   fontSize: 13,
   color: "var(--text-secondary)",
   textDecoration: "none",
