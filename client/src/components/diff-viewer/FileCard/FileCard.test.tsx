@@ -65,6 +65,27 @@ function renderCard(props: { findings?: DiffFindingApi; commenting?: DiffComment
   );
 }
 
+describe("FileCard focus (?file=)", () => {
+  // Above AUTO_EXPAND_MAX_LINES, so the card starts collapsed unless it is focused.
+  const BIG: PrFile = { ...FILE, additions: 500, deletions: 0 };
+  const card = (focused: boolean) => (
+    <NextIntlClientProvider locale="en" messages={{ shell, prReview }}>
+      <FileCard file={BIG} focused={focused} />
+    </NextIntlClientProvider>
+  );
+
+  it("opens and outlines a large card when it becomes focused (scrolling is left to the caller)", () => {
+    const { rerender } = render(card(false));
+    expect(screen.queryByText("const a = 1;")).not.toBeInTheDocument();
+
+    rerender(card(true));
+    expect(screen.getByText("const a = 1;")).toBeInTheDocument();
+    const outlined = screen.getByText(BIG.path).closest("[aria-current]");
+    expect(outlined).toHaveAttribute("aria-current", "location");
+    expect(outlined).toHaveStyle({ outlineWidth: "2px", outlineStyle: "solid" });
+  });
+});
+
 describe("FileCard findings", () => {
   it("marks the file and the line, renders the card under it and forwards Accept", () => {
     const onAction = vi.fn();

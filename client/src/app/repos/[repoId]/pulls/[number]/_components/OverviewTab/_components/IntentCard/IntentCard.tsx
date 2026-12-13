@@ -9,14 +9,23 @@ import { Badge, Button, Card, ErrorState, Icon, Skeleton } from "@devdigest/ui";
 import { useDeriveIntent, usePrIntent } from "@/lib/hooks/intent";
 import { ScopeList } from "./_components/ScopeList";
 import { SourceList } from "./_components/SourceList";
-import { confidenceTone, deriveErrorMessage, shortSha } from "./helpers";
+import { shortSha } from "../../helpers";
+import { confidenceTone, deriveErrorMessage } from "./helpers";
 import { s } from "./styles";
 
-export function IntentCard({ prId }: { prId: string }) {
+interface IntentCardProps {
+  prId: string;
+  /** Rendered inside the card frame below the intent, in every state (the brief's Risk areas, AC-2). */
+  footer?: React.ReactNode;
+}
+
+export function IntentCard({ prId, footer }: IntentCardProps) {
   const t = useTranslations("brief.intent");
   const format = useFormatter();
   const query = usePrIntent(prId);
   const derive = useDeriveIntent(prId);
+  // The loaded state lays out its children with a gap; the other states need the spacing here.
+  const footerSlot = footer ? <div style={s.footerSlot}>{footer}</div> : null;
 
   if (query.isPending) {
     return (
@@ -26,6 +35,7 @@ export function IntentCard({ prId }: { prId: string }) {
           <Skeleton height={44} />
           <Skeleton height={80} />
         </div>
+        {footerSlot}
       </Card>
     );
   }
@@ -35,6 +45,7 @@ export function IntentCard({ prId }: { prId: string }) {
     return (
       <Card>
         <ErrorState title={t("loadError")} onRetry={() => query.refetch()} />
+        {footerSlot}
       </Card>
     );
   }
@@ -64,6 +75,7 @@ export function IntentCard({ prId }: { prId: string }) {
           </Button>
         </div>
         {deriveFailed}
+        {footerSlot}
       </Card>
     );
   }
@@ -151,6 +163,8 @@ export function IntentCard({ prId }: { prId: string }) {
         <div style={s.footer}>
           {intent.model ? t("derivedBy", { model: intent.model, when }) : t("derivedAt", { when })}
         </div>
+
+        {footer}
       </div>
     </Card>
   );

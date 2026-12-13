@@ -85,17 +85,22 @@ vi.mock("@/lib/hooks/smart-diff", () => ({
 
 import { DiffTab } from "./DiffTab";
 
+// jsdom has no scrollIntoView; focus tests stub it and the stub is removed after each test.
+const originalScrollIntoView = Element.prototype.scrollIntoView;
+
 afterEach(() => {
   cleanup();
   smartState = { data: SMART, isLoading: false, isError: false };
+  Element.prototype.scrollIntoView = originalScrollIntoView;
 });
 
-function renderTab() {
-  return render(
-    <NextIntlClientProvider locale="en" messages={{ prReview, shell }}>
-      <DiffTab prId="pr1" filesCount={FILES.length} files={FILES} />
-    </NextIntlClientProvider>,
-  );
+const tab = (focusFile?: string | null) => (
+  <NextIntlClientProvider locale="en" messages={{ prReview, shell }}>
+    <DiffTab prId="pr1" filesCount={FILES.length} files={FILES} focusFile={focusFile} />
+  </NextIntlClientProvider>
+);
+function renderTab(focusFile?: string | null) {
+  return render(tab(focusFile));
 }
 
 const PATHS = FILES.map((f) => f.path);
@@ -176,6 +181,65 @@ describe("DiffTab Smart Diff", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Show findings (3)" }));
     expect(screen.getByText("Finding 1")).toBeInTheDocument();
+  });
+
+  it("opens the `file` param: expands its collapsed group, scrolls to and outlines its card in both orders (AC-22)", () => {
+    const scrollIntoView = vi.fn();
+    Element.prototype.scrollIntoView = scrollIntoView;
+    renderTab("README.md");
+
+    const docs = groupHeaders()[3]!;
+    expect(docs).toHaveAttribute("aria-expanded", "true");
+    expect(groupHeaders()[4]).toHaveAttribute("aria-expanded", "false");
+    expect(renderedPaths()).toContain("README.md");
+    const focusedCard = () => screen.getByText("README.md").closest("[aria-current]");
+    expect(focusedCard()).toHaveAttribute("aria-current", "location");
+    expect(focusedCard()).toHaveStyle({ outlineWidth: "2px", outlineStyle: "solid" });
+    expect(scrollIntoView).toHaveBeenCalledTimes(1);
+    expect(scrollIntoView.mock.contexts[0]).toBe(focusedCard());
+
+    fireEvent.click(screen.getByRole("button", { name: "Original order" }));
+    expect(focusedCard()).toHaveAttribute("aria-current", "location");
+    expect(screen.getAllByText((content) => PATHS.includes(content))
+      .filter((el) => el.closest("[aria-current]"))).toHaveLength(1);
+    // Switching order remounts the card: the outline stays, the viewport does not jump again.
+    expect(scrollIntoView).toHaveBeenCalledTimes(1);
+  });
+
+  it("scrolls once per focus request: reopening the group does not scroll again, a new file does", () => {
+    const scrollIntoView = vi.fn();
+    Element.prototype.scrollIntoView = scrollIntoView;
+    smartState = { data: undefined, isLoading: true, isError: false };
+    const { rerender } = renderTab("README.md");
+    // The flat fallback is shown while smart-diff loads: wait for the final layout before scrolling.
+    expect(scrollIntoView).not.toHaveBeenCalled();
+
+    smartState = { data: SMART, isLoading: false, isError: false };
+    rerender(tab("README.md"));
+    expect(scrollIntoView).toHaveBeenCalledTimes(1);
+
+    const docs = groupHeaders()[3]!;
+    fireEvent.click(docs);
+    expect(docs).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(docs);
+    const focusedCard = screen.getByText("README.md").closest("[aria-current]");
+    expect(focusedCard).toHaveAttribute("aria-current", "location");
+    rerender(tab("README.md"));
+    expect(scrollIntoView).toHaveBeenCalledTimes(1);
+
+    rerender(tab("src/b.ts"));
+    expect(scrollIntoView).toHaveBeenCalledTimes(2);
+    expect(scrollIntoView.mock.contexts[1]).toBe(screen.getByText("src/b.ts").closest("[aria-current]"));
+  });
+
+  it("renders as without the param when `file` is not a file of the PR (AC-23)", () => {
+    const scrollIntoView = vi.fn();
+    Element.prototype.scrollIntoView = scrollIntoView;
+    renderTab("src/not-in-pr.ts");
+    expect(groupHeaders().map((h) => h.getAttribute("aria-expanded"))).toEqual(["true", "true", "true", "false", "false"]);
+    expect(renderedPaths()).toEqual(["src/a.ts", "src/b.ts", "src/a.test.ts", "vitest.config.ts"]);
+    expect(screen.queryAllByText((content) => PATHS.includes(content)).filter((el) => el.closest("[aria-current]"))).toHaveLength(0);
+    expect(scrollIntoView).not.toHaveBeenCalled();
   });
 
   it("keeps the grouped view when a refetch fails after data was loaded", () => {

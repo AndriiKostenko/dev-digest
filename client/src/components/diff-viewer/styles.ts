@@ -11,6 +11,14 @@ export const s = {
     overflow: "hidden",
     background: "var(--bg-elevated)",
   } satisfies CSSProperties,
+  /** The file opened from a link (`?file=`): outlined with the accent (focus) colour. */
+  fileCardFocused: {
+    // Longhands: jsdom drops a shorthand that contains var(), so tests could not see it.
+    outlineWidth: 2,
+    outlineStyle: "solid",
+    outlineColor: "var(--accent)",
+    outlineOffset: 2,
+  } satisfies CSSProperties,
   fileHeader: {
     display: "flex",
     alignItems: "center",

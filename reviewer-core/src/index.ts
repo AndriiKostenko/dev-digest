@@ -50,6 +50,39 @@ export {
   type ClassifyIntentResult,
 } from './intent/classify.js';
 
+// PR brief (SPEC-04): facts prompt (hunk headers only, never diff bodies),
+// D5 token budget, new-side ranges for validation, one call with a 60 s abort.
+export {
+  buildBriefPrompt,
+  BRIEF_SYSTEM_PROMPT,
+  type BriefPromptInput,
+  type BriefFileInput,
+  type BriefIntentInput,
+  type BriefIntentSourceInput,
+  type BriefIssueInput,
+  type BriefBlastInput,
+  type BriefSymbolInput,
+  type BriefCallerInput,
+  type BriefPromptSection,
+  type BriefPrompt,
+} from './brief/prompt.js';
+export {
+  fitBriefFacts,
+  BRIEF_FACTS_TOKEN_BUDGET,
+  type TokenCounter,
+  type FitBriefFactsResult,
+} from './brief/budget.js';
+export { newSideRanges, type LineRange } from './brief/ranges.js';
+export {
+  generateBrief,
+  BriefTimeoutError,
+  BRIEF_TIMEOUT_MS,
+  BRIEF_MAX_TOKENS,
+  BRIEF_MAX_RETRIES,
+  type GenerateBriefArgs,
+  type GenerateBriefResult,
+} from './brief/generate.js';
+
 // Citation grounding — the mandatory mechanical gate for diff findings.
 export {
   groundFindings,

@@ -1,6 +1,6 @@
 # Spec: PR Brief (Overview tab)
 Spec ID: SPEC-04
-Status: approved
+Status: implemented
 Supersedes: none
 
 ## Problem and user

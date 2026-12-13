@@ -96,10 +96,14 @@ export class AnthropicProvider implements LLMProvider {
     let tokensOut = 0;
     let lastRaw = '';
 
+    const signal = req.signal;
     for (let attempt = 1; attempt <= maxRetries + 1; attempt++) {
-      const res = await withRetry(() =>
-        withTimeout(
-          this.client.messages.create({
+      const call = () => {
+        // An aborted request starts no new attempt (neither a retry nor a reprompt).
+        // The thrown AbortError has no status, so withRetry does not retry it.
+        signal?.throwIfAborted();
+        return this.client.messages.create(
+          {
             model: req.model,
             system: system || undefined,
             messages,
@@ -113,9 +117,13 @@ export class AnthropicProvider implements LLMProvider {
               },
             ],
             tool_choice: { type: 'tool', name: toolName },
-          }),
-          req.timeoutMs ?? DEFAULT_TIMEOUT,
-        ),
+          },
+          { signal },
+        );
+      };
+      // With a signal the caller owns the deadline (it aborts), so no second race timeout.
+      const res = await withRetry(() =>
+        signal ? call() : withTimeout(call(), req.timeoutMs ?? DEFAULT_TIMEOUT),
       );
       tokensIn += res.usage.input_tokens;
       tokensOut += res.usage.output_tokens;

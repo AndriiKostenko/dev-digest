@@ -15,6 +15,8 @@ import type { DocumentEntry, DocumentListing, DocumentSource } from '../../adapt
 import { AppError, NotFoundError } from '../../platform/errors.js';
 import { mapLimit } from '../../platform/map-limit.js';
 import {
+  BRIEF_SPECS_MISSING,
+  briefContextPaths,
   documentType,
   makeDocMatcher,
   projectContextFor,
@@ -50,6 +52,17 @@ export interface ProjectContextRun {
 
 /** The review executor's narrow view of the ProjectContextService. */
 export type ProjectContextRunPort = Pick<ProjectContextService, 'forRun'>;
+
+/** SPEC-04: spec documents for a PR brief. */
+export interface ProjectContextBrief {
+  /** Readable documents in collection order. */
+  docs: { path: string; text: string }[];
+  /** Why there are no documents (AC-36); null when at least one was read. */
+  missingReason: string | null;
+}
+
+/** The brief module's narrow view of the ProjectContextService. */
+export type ProjectContextBriefPort = Pick<ProjectContextService, 'forBrief'>;
 
 export interface ProjectContextDeps {
   repo: ProjectContextRepository;
@@ -185,6 +198,26 @@ export class ProjectContextService {
       specsTokens: section ? count(section) : null,
       summary: summarizeProjectContext(entries),
     };
+  }
+
+  /**
+   * SPEC-04 (AC-36): spec documents for a PR brief — the union of every enabled
+   * agent's attached paths, read from the default-branch clone with the run's
+   * rules (100 KB per document). Unreadable paths are skipped; `missingReason`
+   * says why there are none. No token budget here: the brief cuts its own facts.
+   */
+  async forBrief(workspaceId: string, clonePath: string | null): Promise<ProjectContextBrief> {
+    const paths = briefContextPaths(await this.deps.repo.briefPaths(workspaceId));
+    if (paths.length === 0) return { docs: [], missingReason: BRIEF_SPECS_MISSING.noneAttached };
+    if (!clonePath || !(await this.deps.documents.rootExists(clonePath))) {
+      return { docs: [], missingReason: BRIEF_SPECS_MISSING.cloneMissing };
+    }
+    const docs: ProjectContextBrief['docs'] = [];
+    for (const path of paths) {
+      const text = await this.readForRun(clonePath, path);
+      if (text !== null) docs.push({ path, text });
+    }
+    return { docs, missingReason: docs.length > 0 ? null : BRIEF_SPECS_MISSING.noneReadable };
   }
 
   /** A stored path's text for a run, or null when it is invalid, missing, outside the clone or too large. */

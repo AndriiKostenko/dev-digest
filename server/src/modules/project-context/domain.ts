@@ -136,6 +136,27 @@ export function projectContextFor(
   return collectAttachedPaths(agentPaths, skills);
 }
 
+/**
+ * SPEC-04 (AC-36): the spec documents of a PR brief — each enabled agent's run
+ * paths (its own, then its enabled skills'), in agent order, as a union with
+ * duplicates kept at their first position.
+ */
+export function briefContextPaths(
+  agents: ReadonlyArray<{
+    agentPaths: readonly string[];
+    skills: ReadonlyArray<{ enabled: boolean; paths: readonly string[] }>;
+  }>,
+): string[] {
+  return uniquePaths(agents.flatMap((a) => projectContextFor('local', a.agentPaths, a.skills)));
+}
+
+/** Why a PR brief has no spec documents (AC-36): recorded as the `specs` input's reason. */
+export const BRIEF_SPECS_MISSING = {
+  noneAttached: 'no documents attached to enabled agents',
+  cloneMissing: 'repo clone not available',
+  noneReadable: 'no attached document could be read',
+} as const;
+
 /** A collected path after the read: `text` is null when it was missing, unreadable or too large. */
 export interface CollectedDoc {
   path: string;

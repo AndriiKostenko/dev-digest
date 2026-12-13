@@ -2,6 +2,7 @@ import 'dotenv/config';
 import { createDb, type Db, type Tx } from './client.js';
 import * as t from './schema.js';
 import { eq, and, sql } from 'drizzle-orm';
+import type { PrBrief } from '@devdigest/shared';
 import {
   GENERAL_REVIEWER_PROMPT,
   SECURITY_REVIEWER_PROMPT,
@@ -23,8 +24,8 @@ const DEFAULT_MODEL = 'deepseek/deepseek-v4-flash';
  * demo repo (acme/payments-api), PR #482 with files/commits, a sample review
  * with a few findings, the four built-in agents (General + Security +
  * Performance + Test Quality), all on the default openrouter/deepseek-v4-flash
- * provider+model, Test Quality Reviewer's three skills (M3) and PR #482's derived
- * intent (M3 intent layer).
+ * provider+model, Test Quality Reviewer's three skills (M3), PR #482's derived
+ * intent (M3 intent layer) and PR #482's brief (SPEC-04).
  *
  * Later milestones populate the other tables (conventions, memory, eval, …)
  * once their features are built — they start empty here.
@@ -183,6 +184,7 @@ export async function seed(db: Db): Promise<{ workspaceId: string; userId: strin
   }
 
   await seedPrIntent(db, pr!.id, pr!.headSha);
+  await seedPrBrief(db, pr!.id, pr!.headSha);
 
   // ---- built-in agents (the three starter presets; Test Quality Reviewer below) ----
   // Prompt bodies live in ./seed-prompts.ts (mirrored in docs/agent-prompts/*.md).
@@ -270,6 +272,63 @@ async function seedPrIntent(db: Db, prId: string, headSha: string): Promise<void
       trace: null,
     })
     .onConflictDoNothing({ target: t.prIntent.prId });
+}
+
+/**
+ * PR brief for PR #482 (SPEC-04), so the Overview tab (and e2e flow 14) has a
+ * summary, a risk and focus rows without a model call. Built for the PR's current
+ * head, so it is not stale. The `specs` input is missing, so the card shows
+ * "Built without full data". Every file it names must be one of the PR's stored
+ * `pr_files` (the API only keeps such refs); the seed throws otherwise. Inserted
+ * only when the PR has no brief yet, so re-seeding never replaces a generated one.
+ */
+async function seedPrBrief(db: Db, prId: string, headSha: string): Promise<void> {
+  const brief: PrBrief = {
+    head_sha: headSha,
+    generated_at: new Date().toISOString(),
+    provider: 'seed',
+    model: 'seed',
+    summary:
+      'Adds a token-bucket rate limiter as middleware and applies it to the public API routes, ' +
+      'returning 429 with a Retry-After header. The webhook handler and config gain the limiter settings.',
+    risks: [
+      {
+        kind: 'behaviour',
+        title: 'Limiter state is per process',
+        explanation:
+          'The token buckets live in memory, so limits reset on restart and are not shared between instances.',
+        severity: 'medium',
+        file_refs: ['src/middleware/ratelimit.ts'],
+      },
+    ],
+    review_focus: [
+      { file: 'src/middleware/ratelimit.ts', line: 12, reason: 'Bucket refill maths decides when clients get 429.' },
+      { file: 'src/api/public/webhooks.ts', line: 5, reason: 'Webhooks now pass through the limiter.' },
+    ],
+    inputs: [
+      { kind: 'intent', status: 'used' },
+      { kind: 'linked_issue', status: 'empty' },
+      { kind: 'blast', status: 'used' },
+      { kind: 'files', status: 'used' },
+      { kind: 'smart_diff', status: 'used' },
+      { kind: 'description', status: 'used' },
+      { kind: 'specs', status: 'missing', reason: 'no documents attached to enabled agents' },
+    ],
+    dropped: { risks: 0, review_focus: 0 },
+  };
+
+  const stored = new Set(
+    (await db.select({ path: t.prFiles.path }).from(t.prFiles).where(eq(t.prFiles.prId, prId))).map(
+      (r) => r.path,
+    ),
+  );
+  const named = [...brief.risks.flatMap((r) => r.file_refs), ...brief.review_focus.map((f) => f.file)];
+  const unknown = named.filter((p) => !stored.has(p));
+  if (unknown.length > 0) {
+    throw new Error(`seedPrBrief: paths not among PR #482's pr_files: ${unknown.join(', ')}`);
+  }
+
+  await db.insert(t.prBrief).values({ prId, json: brief }).onConflictDoNothing({ target: t.prBrief.prId });
 }
 
 /**

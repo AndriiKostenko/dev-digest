@@ -1,15 +1,8 @@
 import { describe, it, expect } from "vitest";
 import { ApiError } from "@/lib/api";
-import { confidenceTone, deriveErrorMessage, shortSha, sourceStatusTone } from "./helpers";
+import { confidenceTone, deriveErrorMessage, sourceStatusTone } from "./helpers";
 
 describe("IntentCard helpers", () => {
-  it("shortens a SHA to 7 chars and keeps unknown SHAs empty", () => {
-    expect(shortSha("abc1234def5678")).toBe("abc1234");
-    expect(shortSha("abc")).toBe("abc");
-    expect(shortSha("")).toBe("");
-    expect(shortSha(null)).toBe("");
-  });
-
   it("maps confidence to a tone: high ok, medium warn, low crit", () => {
     expect(confidenceTone("high").color).toBe("var(--ok)");
     expect(confidenceTone("medium").color).toBe("var(--warn)");

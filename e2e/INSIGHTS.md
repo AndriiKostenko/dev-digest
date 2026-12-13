@@ -3,6 +3,7 @@
 Lessons that cost time. One entry per lesson, newest first: what happened → what to do.
 Promote repeat offenders to "Gotchas" in [CLAUDE.md](CLAUDE.md).
 
+- **[Context] `wait --text` never matches an icon button named only by `aria-label`.** It searches visible text, so flow 14 timed out on "Regenerate brief" (run 13/14) → wait with `wait --fn "document.querySelector('button[aria-label=\"…\"]') !== null"`. (2026-12-13, specs/14-pr-brief.flow.json)
 - **[Context] `wait --text` misses labels styled with `text-transform: uppercase`.** It matches `innerText`, which is transformed, so "On this page" never matched "ON THIS PAGE" → wait for such headings by selector (`wait --fn` on `nav[aria-label=…]`). (2026-12-12, specs/13-onboarding-tour.flow.json)
 - **[Context] The seeded repo has `clone_path = null`, so clone-only UI shows only its clone-missing state.** → flows that need a clone rely on `scripts/e2e-fixture-clone.sh`, which both `scripts/e2e.sh` and `.github/workflows/e2e-web.yml` call after seeding; add any new fixture there, not in one runner only. (2026-12-12, scripts/e2e-fixture-clone.sh)
 - **[Context] `find role … --name X` matches a case-insensitive substring by default.** A short label such as "Context" or "Edit" can hit a longer accessible name ("Project Context") → add `--exact` to `find role` clicks on short tab and button labels. (2026-12-11, specs/08-skills.flow.json)

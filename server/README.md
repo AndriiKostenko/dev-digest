@@ -65,7 +65,7 @@ Each module owns its routes (`modules/<name>/routes.ts`). Grouped by domain:
 flowchart TB
   subgraph Repos_PRs["Repos & PRs"]
     repos["repos<br/>/repos"]
-    pulls["pulls<br/>/pulls/:id · /pulls/:id/comments · /repos/:id/pulls/by-number/:number"]
+    pulls["pulls<br/>/pulls/:id · /pulls/:id/comments · /pulls/:id/brief · /repos/:id/pulls/by-number/:number"]
     polling["polling<br/>/repos/:id/poll"]
   end
   subgraph Review["Review & runs"]
@@ -114,6 +114,11 @@ Markdown documents in the repo clone (409 `clone_not_ready` without a clone),
 `GET /repos/:id/context/file?path=` returns one with its content, `GET /context/usage?path=` counts the
 agents using a path, and `GET|PUT /agents/:id/context` and `GET|PUT /skills/:id/context` read and replace
 the ordered attached paths. Details: [docs/project-context.md](docs/project-context.md).
+
+PR brief routes (`src/modules/brief/routes.ts`): `GET /pulls/:id/brief` returns `{ brief, stale, current_head_sha }`
+(`brief` is null when none is stored) with no model call; `POST /pulls/:id/brief` takes no body, makes one model call and
+returns the same shape with `stale: false`. Both answer 404 for a PR outside the workspace; the POST answers 502 on a
+model failure or a 60 s timeout and saves nothing. Details: [../docs/pr-brief.md](../docs/pr-brief.md).
 
 The `pulls` module is split into rings: `ports.ts` (`PullsRepository` interface),
 `service.ts` (`PullsService`), `repository.ts` (Drizzle implementation) and
