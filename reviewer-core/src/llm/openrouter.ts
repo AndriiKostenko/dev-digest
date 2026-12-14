@@ -66,6 +66,12 @@ export class OpenRouterProvider implements LLMProvider {
     let lastRaw = '';
 
     for (let attempt = 1; attempt <= maxRetries + 1; attempt++) {
+      // An aborted request starts no further (repair) attempt.
+      if (req.signal?.aborted) {
+        throw req.signal.reason instanceof Error
+          ? req.signal.reason
+          : new Error(`OpenRouter request aborted for ${req.schemaName}`);
+      }
       const res = await this.client.chat.completions.create({
         model: req.model,
         messages,
@@ -87,7 +93,10 @@ export class OpenRouterProvider implements LLMProvider {
         ...(this.id === 'openrouter' && req.requireParameters
           ? { provider: { require_parameters: true } }
           : {}),
-      });
+      },
+      // The abort signal stops the HTTP request and the SDK's own retries.
+      req.signal ? { signal: req.signal } : undefined,
+      );
 
       // OpenRouter can return HTTP 200 with no `choices` (an upstream provider
       // error / moderation / free-tier limit in the body) — surface it.

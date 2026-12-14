@@ -2,6 +2,9 @@ import type { Container } from '../../platform/container.js';
 import { resolveFeatureModel } from '../settings/index.js';
 import { DrizzleIntentRepository } from './repository.js';
 import { IntentService, type ReviewIntentPort } from './service.js';
+
+/** Stored-intent read for the PR brief (no derivation, no model call). */
+export type BriefIntentPort = Pick<IntentService, 'get'>;
 import type { Logger } from './ports.js';
 
 const silent: Logger = { info: () => {}, warn: () => {} };
@@ -40,5 +43,10 @@ export function makeIntentModule(container: Container) {
 
 /** The review executor's narrow view of the app's single IntentService. */
 export function intentForReview(container: Container): ReviewIntentPort {
+  return makeIntentModule(container).service;
+}
+
+/** The brief module's narrow view: reads the stored intent only, never derives (SPEC-04 AC-34). */
+export function intentForBrief(container: Container): BriefIntentPort {
   return makeIntentModule(container).service;
 }

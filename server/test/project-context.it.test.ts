@@ -10,6 +10,8 @@ import { seed } from '../src/db/seed.js';
 import * as t from '../src/db/schema.js';
 import { MockGitClient, MockGitHubClient, MockSecretsProvider } from '../src/adapters/mocks.js';
 import { ContextAttachments, ContextDocument, ContextDocumentList, ContextUsage } from '@devdigest/shared';
+import { DrizzleProjectContextRepository } from '../src/modules/project-context/repository.js';
+import { briefContextPaths } from '../src/modules/project-context/domain.js';
 
 const hasDocker = await dockerAvailable();
 const d = hasDocker ? describe : describe.skip;
@@ -275,5 +277,31 @@ d('project context API (Testcontainers pg)', () => {
     const none = ContextUsage.parse((await get('/context/usage?path=docs%2Fnobody.md')).json());
     expect(none.agents).toBe(0);
     expect((await get('/context/usage?path=..%2Fx.md')).statusCode).toBe(400);
+  });
+
+  it('collects brief paths from enabled agents only, workspace-scoped, in agent order (SPEC-04 AC-36)', async () => {
+    const db = pg.handle.db;
+    // agent (enabled) · agent2 (disabled) with an enabled skill · agent3 (enabled) with a disabled skill.
+    await put(`/agents/${agentId}/context`, { paths: ['docs/specs/feature.md', 'docs/guide.md'] });
+    await put(`/agents/${agent2Id}/context`, { paths: ['docs/disabled-agent.md'] });
+    await put(`/skills/${skillId}/context`, { paths: ['docs/skill-of-disabled-agent.md'] });
+    await put(`/agents/${agent3Id}/context`, { paths: ['docs/guide.md', 'docs/third.md'] });
+    await put(`/skills/${disabledSkillId}/context`, { paths: ['docs/disabled-skill.md'] });
+
+    const [other] = await db.insert(t.workspaces).values({ name: 'other-ws' }).returning();
+    const [foreign] = await db
+      .insert(t.agents)
+      .values({ workspaceId: other!.id, name: 'foreign', provider: 'openai', model: 'gpt-4o-mini', systemPrompt: 'R.' })
+      .returning();
+    await db.insert(t.agentContextDocs).values({ agentId: foreign!.id, path: 'docs/foreign.md', position: 0 });
+
+    const repo = new DrizzleProjectContextRepository(db);
+    const mine = await repo.briefPaths(workspaceId);
+    expect(briefContextPaths(mine)).toEqual(['docs/specs/feature.md', 'docs/guide.md', 'docs/third.md']);
+    expect(mine.flatMap((a) => a.agentPaths)).not.toContain('docs/disabled-agent.md');
+    expect(briefContextPaths(await repo.briefPaths(other!.id))).toEqual(['docs/foreign.md']);
+
+    await db.delete(t.agents).where(eq(t.agents.id, foreign!.id));
+    await db.delete(t.workspaces).where(eq(t.workspaces.id, other!.id));
   });
 });

@@ -23,9 +23,11 @@ interface DiffTabProps {
   /** "owner/repo" and head SHA, for github.com links on finding cards. */
   repoFullName?: string | null;
   headSha?: string | null;
+  /** The `file` query param: the file to expand, scroll to and outline (AC-22). */
+  focusFile?: string | null;
 }
 
-export function DiffTab({ prId, filesCount, files, canComment, repoFullName, headSha }: DiffTabProps) {
+export function DiffTab({ prId, filesCount, files, canComment, repoFullName, headSha, focusFile }: DiffTabProps) {
   const t = useTranslations("prReview");
   const { data: comments } = usePrComments(prId);
   const create = useCreatePrComment(prId);
@@ -74,9 +76,29 @@ export function DiffTab({ prId, filesCount, files, canComment, repoFullName, hea
   const smart = smartDiff.data;
   const groups = order === "smart" ? orderBySmartDiff(files, smart) : null;
   const totals = diffTotals(files);
+  // Only a path of this PR is honoured; anything else renders as without the param (AC-23).
+  const focusPath = focusFile && files.some((f) => f.path === focusFile) ? focusFile : null;
+
+  // Scroll to the focused card once per focus request, after the smart-diff layout settles (the flat
+  // fallback shows while it loads). Remounting a card (group collapsed and reopened, order switched)
+  // keeps the outline but does not jump the viewport back.
+  const sectionRef = React.useRef<HTMLElement>(null);
+  const scrolledFor = React.useRef<string | null>(null);
+  const layoutSettled = !smartDiff.isLoading;
+  React.useEffect(() => {
+    if (!focusPath) {
+      scrolledFor.current = null;
+      return;
+    }
+    if (!layoutSettled || scrolledFor.current === focusPath) return;
+    scrolledFor.current = focusPath;
+    sectionRef.current
+      ?.querySelector('[aria-current="location"]')
+      ?.scrollIntoView({ block: "start", behavior: "smooth" });
+  }, [focusPath, layoutSettled]);
 
   return (
-    <section>
+    <section ref={sectionRef}>
       <SectionLabel
         icon="Code"
         right={
@@ -121,11 +143,12 @@ export function DiffTab({ prId, filesCount, files, canComment, repoFullName, hea
               filesWithFindings={filesWithFindings(g.files, flaggedPaths)}
               commenting={commenting}
               findings={findings}
+              focusPath={focusPath}
             />
           ))}
         </div>
       ) : (
-        <DiffViewer files={files} commenting={commenting} findings={findings} />
+        <DiffViewer files={files} commenting={commenting} findings={findings} focusPath={focusPath} />
       )}
     </section>
   );

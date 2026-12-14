@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { projectContextBlock, renderProjectContext } from '@devdigest/reviewer-core';
 import {
   DEFAULT_CONTEXT_GLOBS,
+  briefContextPaths,
   collectAttachedPaths,
   compileGlob,
   documentType,
@@ -175,5 +176,27 @@ describe('summary and log line (NFR-4)', () => {
     const line = projectContextLogLine(summary);
     expect(line).toEqual({ call: 'project_context', read: 2, missing: 1, cut: 1, tokens: 8 });
     expect(JSON.stringify(line)).not.toContain('.md');
+  });
+});
+
+describe('briefContextPaths (SPEC-04 AC-36)', () => {
+  it('unions agents in order, each agent first then its enabled skills, deduplicated at first position', () => {
+    const paths = briefContextPaths([
+      {
+        agentPaths: ['docs/a.md', 'docs/b.md'],
+        skills: [
+          { enabled: true, paths: ['docs/s1.md', 'docs/a.md'] },
+          { enabled: false, paths: ['docs/off.md'] },
+        ],
+      },
+      { agentPaths: [], skills: [] },
+      { agentPaths: ['docs/b.md', 'docs/c.md'], skills: [{ enabled: true, paths: ['docs/s1.md', 'docs/d.md'] }] },
+    ]);
+    expect(paths).toEqual(['docs/a.md', 'docs/b.md', 'docs/s1.md', 'docs/c.md', 'docs/d.md']);
+  });
+
+  it('returns nothing for no agents or agents without attachments', () => {
+    expect(briefContextPaths([])).toEqual([]);
+    expect(briefContextPaths([{ agentPaths: [], skills: [{ enabled: false, paths: ['docs/x.md'] }] }])).toEqual([]);
   });
 });

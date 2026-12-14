@@ -1,11 +1,6 @@
 import type { IntentConfidence, IntentSourceStatus } from "@devdigest/shared";
 import { ApiError } from "@/lib/api";
-import { CONFIDENCE_TONE, SHORT_SHA_LENGTH, SOURCE_STATUS_TONE, type Tone } from "./constants";
-
-/** Abbreviated commit SHA; empty string when unknown (intents stored before M3 have no head SHA). */
-export function shortSha(sha: string | null | undefined): string {
-  return sha ? sha.slice(0, SHORT_SHA_LENGTH) : "";
-}
+import { CONFIDENCE_TONE, SOURCE_STATUS_TONE, type Tone } from "./constants";
 
 export function confidenceTone(confidence: IntentConfidence): Tone {
   return CONFIDENCE_TONE[confidence];

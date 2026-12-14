@@ -45,6 +45,13 @@ class FakeRepo implements ProjectContextRepository {
   async runPaths(): Promise<RunAttachedPaths> {
     return { agentPaths: [], skills: [] };
   }
+  /** Enabled agents' attachments for the brief, in agent order. */
+  brief: RunAttachedPaths[] = [];
+  briefWorkspaces: string[] = [];
+  async briefPaths(ws: string): Promise<RunAttachedPaths[]> {
+    this.briefWorkspaces.push(ws);
+    return ws === WS ? this.brief : [];
+  }
   async countAgentsUsing(_ws: string, path: string) {
     return [...this.agents.values()].filter((p) => p.includes(path)).length;
   }
@@ -174,5 +181,45 @@ describe('ProjectContextService', () => {
     await svc.saveAgentAttachments(WS, 'agent-1', { paths: ['docs/a.md'] });
     expect(await svc.usage(WS, 'docs/a.md')).toEqual({ path: 'docs/a.md', agents: 1 });
     expect(await codeOf(svc.usage(WS, 'docs/a.txt'))).toBe('invalid_document_path');
+  });
+
+  describe('forBrief (SPEC-04 AC-36)', () => {
+    it('reads the union of enabled agents’ paths in order and skips unreadable ones', async () => {
+      repo.brief = [
+        { agentPaths: ['docs/specs/b.md', 'docs/none.md'], skills: [{ enabled: true, paths: ['docs/a.md'] }] },
+        { agentPaths: ['docs/a.md', 'insights/big.md', '../x.md'], skills: [] },
+      ];
+      const out = await svc.forBrief(WS, ROOT);
+      expect(out.missingReason).toBeNull();
+      expect(out.docs).toEqual([
+        { path: 'docs/specs/b.md', text: 'bbbb' },
+        { path: 'docs/a.md', text: 'aaaa'.repeat(10) },
+      ]);
+      expect(repo.briefWorkspaces).toEqual([WS]);
+    });
+
+    it('reports "none attached" when no enabled agent attaches a document', async () => {
+      repo.brief = [{ agentPaths: [], skills: [{ enabled: false, paths: ['docs/a.md'] }] }];
+      expect(await svc.forBrief(WS, ROOT)).toEqual({
+        docs: [],
+        missingReason: 'no documents attached to enabled agents',
+      });
+      expect(docs.reads).toEqual([]);
+    });
+
+    it('reports "clone missing" when the clone is unset or gone', async () => {
+      repo.brief = [{ agentPaths: ['docs/a.md'], skills: [] }];
+      const expected = { docs: [], missingReason: 'repo clone not available' };
+      expect(await svc.forBrief(WS, null)).toEqual(expected);
+      expect(await svc.forBrief(WS, '/clones/gone')).toEqual(expected);
+    });
+
+    it('reports "none readable" when every attached document fails to read', async () => {
+      repo.brief = [{ agentPaths: ['docs/none.md', 'insights/big.md', 'docs/escape.md'], skills: [] }];
+      expect(await svc.forBrief(WS, ROOT)).toEqual({
+        docs: [],
+        missingReason: 'no attached document could be read',
+      });
+    });
   });
 });

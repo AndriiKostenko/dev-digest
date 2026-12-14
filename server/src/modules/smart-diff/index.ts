@@ -5,3 +5,5 @@
 export { classifyFile } from './domain.js';
 export { SMART_DIFF_ROLE_ORDER } from './constants.js';
 export type { SmartDiffService } from './service.js';
+/** Composition (SPEC-04 brief). Domain files must not import this index. */
+export { makeSmartDiffModule } from './module.js';

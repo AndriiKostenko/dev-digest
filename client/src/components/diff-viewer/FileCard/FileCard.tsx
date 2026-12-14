@@ -50,15 +50,25 @@ export function FileCard({
   file,
   commenting,
   findings,
+  focused = false,
 }: {
   file: PrFile;
   commenting?: DiffCommentApi;
   findings?: DiffFindingApi;
+  /** Opened from a link (`?file=`): expanded and outlined (SPEC-04 AC-22). The caller scrolls to it once per
+      focus request, so a remount (group collapsed and reopened, order switched) does not jump the viewport back. */
+  focused?: boolean;
 }) {
   const t = useTranslations("shell");
   const [open, setOpen] = React.useState(
-    (file.additions ?? 0) + (file.deletions ?? 0) <= AUTO_EXPAND_MAX_LINES
+    focused || (file.additions ?? 0) + (file.deletions ?? 0) <= AUTO_EXPAND_MAX_LINES
   );
+  // Becoming focused after mount (the `file` param changed) opens the card too: adjust state during render.
+  const [wasFocused, setWasFocused] = React.useState(focused);
+  if (focused !== wasFocused) {
+    setWasFocused(focused);
+    if (focused) setOpen(true);
+  }
   const lines = React.useMemo(() => parsePatch(file.patch), [file.patch]);
   const renderedKeys = React.useMemo(() => {
     const keys = new Set<string>();
@@ -92,7 +102,10 @@ export function FileCard({
     : 0;
 
   return (
-    <div style={s.fileCard}>
+    <div
+      aria-current={focused ? "location" : undefined}
+      style={focused ? { ...s.fileCard, ...s.fileCardFocused } : s.fileCard}
+    >
       <div onClick={() => setOpen((o) => !o)} style={s.fileHeader}>
         <Icon.ChevronRight size={13} style={chevronFor(open)} />
         <Icon.FileText size={14} style={s.fileIcon} />

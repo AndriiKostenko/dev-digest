@@ -93,10 +93,14 @@ export class OpenAIProvider implements LLMProvider {
     let tokensOut = 0;
     let lastRaw = '';
 
+    const signal = req.signal;
     for (let attempt = 1; attempt <= maxRetries + 1; attempt++) {
-      const res = await withRetry(() =>
-        withTimeout(
-          this.client.chat.completions.create({
+      const call = () => {
+        // An aborted request starts no new attempt (neither a retry nor a reprompt).
+        // The thrown AbortError has no status, so withRetry does not retry it.
+        signal?.throwIfAborted();
+        return this.client.chat.completions.create(
+          {
             model: req.model,
             messages,
             ...tuningParams(req.model, req.temperature, req.maxTokens),
@@ -104,9 +108,13 @@ export class OpenAIProvider implements LLMProvider {
               type: 'json_schema',
               json_schema: { name: req.schemaName, schema: jsonSchema.schema, strict: true },
             },
-          }),
-          req.timeoutMs ?? DEFAULT_TIMEOUT,
-        ),
+          },
+          { signal },
+        );
+      };
+      // With a signal the caller owns the deadline (it aborts), so no second race timeout.
+      const res = await withRetry(() =>
+        signal ? call() : withTimeout(call(), req.timeoutMs ?? DEFAULT_TIMEOUT),
       );
       lastRaw = res.choices?.[0]?.message?.content ?? '';
       tokensIn += res.usage?.prompt_tokens ?? 0;

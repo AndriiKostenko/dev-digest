@@ -36,10 +36,10 @@ const INTENT: PrIntentRecord = {
 
 const loaded = (data: PrIntentResponse) => ({ isPending: false, isError: false, data, refetch: vi.fn() });
 
-function renderCard() {
+function renderCard(footer?: React.ReactNode) {
   return render(
     <NextIntlClientProvider locale="en" timeZone="UTC" messages={{ brief }}>
-      <IntentCard prId="pr1" />
+      <IntentCard prId="pr1" footer={footer} />
     </NextIntlClientProvider>,
   );
 }
@@ -128,6 +128,27 @@ describe("IntentCard", () => {
     expect(screen.getByRole("alert")).toHaveTextContent("Couldn't load the PR intent");
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
     expect(refetch).toHaveBeenCalled();
+  });
+
+  it("renders the footer (the brief's Risk areas) in every state, after the intent content (AC-2)", () => {
+    const footer = <section aria-label="Risk areas">risk rows</section>;
+    for (const state of [
+      { isPending: true, isError: false },
+      { isPending: false, isError: true, refetch: vi.fn() },
+      loaded({ intent: null, stale: false, current_head_sha: "def5678" }),
+      loaded({ intent: INTENT, stale: false, current_head_sha: INTENT.head_sha }),
+    ]) {
+      queryState.mockReturnValue(state);
+      renderCard(footer);
+      expect(screen.getByRole("region", { name: "Risk areas" })).toHaveTextContent("risk rows");
+      cleanup();
+    }
+
+    queryState.mockReturnValue(loaded({ intent: INTENT, stale: false, current_head_sha: INTENT.head_sha }));
+    renderCard(footer);
+    const derived = screen.getByText(/Derived by google/);
+    const risks = screen.getByRole("region", { name: "Risk areas" });
+    expect(derived.compareDocumentPosition(risks) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it("keeps the loaded intent when a background refetch fails", () => {

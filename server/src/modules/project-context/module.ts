@@ -2,7 +2,11 @@ import type { Container } from '../../platform/container.js';
 import { FsDocumentSource } from '../../adapters/documents/index.js';
 import { DEFAULT_CONTEXT_GLOBS } from './domain.js';
 import { DrizzleProjectContextRepository } from './repository.js';
-import { ProjectContextService, type ProjectContextRunPort } from './service.js';
+import {
+  ProjectContextService,
+  type ProjectContextBriefPort,
+  type ProjectContextRunPort,
+} from './service.js';
 
 /**
  * One ProjectContextService per app: its token-count cache (NFR-1) must be
@@ -28,5 +32,10 @@ export function makeProjectContextModule(container: Container) {
 
 /** The review executor's narrow view of the app's single ProjectContextService. */
 export function projectContextForReview(container: Container): ProjectContextRunPort {
+  return makeProjectContextModule(container).service;
+}
+
+/** The brief module's narrow view of the app's single ProjectContextService (SPEC-04). */
+export function projectContextForBrief(container: Container): ProjectContextBriefPort {
   return makeProjectContextModule(container).service;
 }

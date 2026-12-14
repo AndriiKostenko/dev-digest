@@ -11,7 +11,7 @@ import {
   FEATURE_MODELS,
   BlastRadius,
   Risks,
-  PrHistory,
+  PrBriefResponse,
   SmartDiff,
   SmartDiffRole,
   Conformance,
@@ -79,7 +79,7 @@ describe('AI contracts parse fixtures', () => {
     expect(f.trifecta_components).toContain('exfil_path');
   });
 
-  it('Intent / BlastRadius / Risks / PrHistory', () => {
+  it('Intent / BlastRadius / Risks / PrBriefResponse', () => {
     expect(() =>
       Intent.parse({
         summary: 'x',
@@ -112,19 +112,23 @@ describe('AI contracts parse fixtures', () => {
       }),
     ).not.toThrow();
     expect(() =>
-      PrHistory.parse({
-        history: [
-          {
-            pr_number: 401,
-            title: 't',
-            merged_at: '2026-03-18',
-            author: 'a',
-            files_overlap: [],
-            notes: 'n',
-          },
-        ],
+      PrBriefResponse.parse({
+        brief: {
+          head_sha: 'abc',
+          generated_at: '2026-12-12T00:00:00.000Z',
+          provider: 'openrouter',
+          model: 'm',
+          summary: 's',
+          risks: [{ kind: 'security', title: 't', explanation: 'e', severity: 'high', file_refs: ['a.ts'] }],
+          review_focus: [{ file: 'a.ts', line: 1, reason: 'r' }],
+          inputs: [{ kind: 'specs', status: 'missing', reason: 'none attached' }],
+          dropped: { risks: 0, review_focus: 0 },
+        },
+        stale: false,
+        current_head_sha: 'abc',
       }),
     ).not.toThrow();
+    expect(() => PrBriefResponse.parse({ brief: null, stale: false, current_head_sha: 'abc' })).not.toThrow();
   });
 
   it('SmartDiff (data.jsx DIFF)', () => {

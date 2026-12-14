@@ -69,4 +69,6 @@ export const s = {
   emptyTitle: { fontSize: 14, fontWeight: 600, color: "var(--text-primary)" } satisfies CSSProperties,
   emptyHint: { fontSize: 13, color: "var(--text-muted)" } satisfies CSSProperties,
   skeleton: { display: "flex", flexDirection: "column", gap: 12 } satisfies CSSProperties,
+  /** Space above the `footer` prop in the skeleton, error and empty states. */
+  footerSlot: { marginTop: 18 } satisfies CSSProperties,
 } as const;

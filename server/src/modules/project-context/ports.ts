@@ -29,6 +29,11 @@ export interface ProjectContextRepository {
   /** Attached paths for a run of the agent (agent first, then linked skills in link order with `enabled`). */
   runPaths(workspaceId: string, agentId: string): Promise<RunAttachedPaths>;
   /**
+   * SPEC-04: `runPaths` of every **enabled** agent of the workspace, in agent
+   * `created_at` order (the PR brief's spec documents).
+   */
+  briefPaths(workspaceId: string): Promise<RunAttachedPaths[]>;
+  /**
    * Distinct agents in the workspace that attach `path` directly or through a
    * linked, enabled skill. The agents' own `enabled` flag is ignored (D20).
    */

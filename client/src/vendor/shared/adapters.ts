@@ -72,6 +72,8 @@ export interface StructuredRequest<T> {
    * Opt-in per call (the intent classifier sets it); ignored by other providers.
    */
   requireParameters?: boolean;
+  /** Aborts the call and its retries. */
+  signal?: AbortSignal;
 }
 
 export interface StructuredResult<T> {

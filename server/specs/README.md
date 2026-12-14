@@ -6,3 +6,4 @@ Read the relevant spec before implementing a feature; update it when behavior ch
 ## Cross-module specs
 - SPEC-03 Onboarding Generator: [docs/specs/SPEC-03-onboarding-generator.md](../../docs/specs/SPEC-03-onboarding-generator.md)
   (new `modules/onboarding`, `OnboardingTour` contract, repo-intel index stats read).
+- SPEC-04 PR Brief: [docs/specs/SPEC-04-pr-brief.md](../../docs/specs/SPEC-04-pr-brief.md) (new modules/brief, GET/POST /pulls/:id/brief, PrBrief contract reshaped, pr_brief cache).

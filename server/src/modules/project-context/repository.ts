@@ -95,6 +95,17 @@ export class DrizzleProjectContextRepository implements ProjectContextRepository
     return { agentPaths, skills: skills.map(({ enabled, paths }) => ({ enabled, paths })) };
   }
 
+  async briefPaths(workspaceId: string): Promise<RunAttachedPaths[]> {
+    const agents = await this.db
+      .select({ id: t.agents.id })
+      .from(t.agents)
+      .where(and(eq(t.agents.workspaceId, workspaceId), eq(t.agents.enabled, true)))
+      .orderBy(asc(t.agents.createdAt), asc(t.agents.id));
+    const out: RunAttachedPaths[] = [];
+    for (const a of agents) out.push(await this.runPaths(workspaceId, a.id));
+    return out;
+  }
+
   async countAgentsUsing(workspaceId: string, path: string): Promise<number> {
     const direct = this.db
       .select({ one: sql`1` })

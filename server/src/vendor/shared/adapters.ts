@@ -78,6 +78,8 @@ export interface StructuredRequest<T> {
    * the `session_id` body field; ignored by providers that don't support it.
    */
   sessionId?: string;
+  /** Aborts the call and its retries. */
+  signal?: AbortSignal;
 }
 
 export interface StructuredResult<T> {

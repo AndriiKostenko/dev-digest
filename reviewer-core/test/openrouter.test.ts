@@ -38,6 +38,45 @@ describe('OpenRouterProvider.completeStructured body', () => {
   });
 });
 
+describe('OpenRouterProvider.completeStructured abort signal', () => {
+  it('passes the request signal to the SDK as a request option', async () => {
+    const { provider, create } = stubbed();
+    const controller = new AbortController();
+    await provider.completeStructured({ ...req, signal: controller.signal });
+    const call = create.mock.calls[0] as unknown as [unknown, { signal?: AbortSignal } | undefined];
+    expect(call[1]).toEqual({ signal: controller.signal });
+  });
+
+  it('sends no request options without a signal', async () => {
+    const { provider, create } = stubbed();
+    await provider.completeStructured(req);
+    const call = create.mock.calls[0] as unknown as [unknown, unknown];
+    expect(call[1]).toBeUndefined();
+  });
+
+  it('starts no repair attempt once the signal is aborted', async () => {
+    const { provider, create } = stubbed();
+    const controller = new AbortController();
+    // First answer fails the schema; the signal is aborted before the repair attempt.
+    create.mockImplementationOnce(async () => {
+      controller.abort();
+      return { choices: [{ message: { content: '{"ok":"no"}' } }], usage: { prompt_tokens: 1, completion_tokens: 1, cost: 0 } };
+    });
+    await expect(
+      provider.completeStructured({ ...req, maxRetries: 1, signal: controller.signal }),
+    ).rejects.toThrow();
+    expect(create).toHaveBeenCalledTimes(1);
+  });
+
+  it('makes no call when the signal is already aborted', async () => {
+    const { provider, create } = stubbed();
+    const controller = new AbortController();
+    controller.abort();
+    await expect(provider.completeStructured({ ...req, signal: controller.signal })).rejects.toThrow();
+    expect(create).not.toHaveBeenCalled();
+  });
+});
+
 describe('OpenRouterProvider.listModels structured_output', () => {
   afterEach(() => vi.unstubAllGlobals());
 

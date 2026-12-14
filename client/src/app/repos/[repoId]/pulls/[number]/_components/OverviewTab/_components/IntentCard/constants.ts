@@ -26,6 +26,3 @@ export const SOURCE_STATUS_TONE: Record<IntentSourceStatus, Tone> = {
   empty: MUTED,
   unavailable: CRIT,
 };
-
-/** Length of an abbreviated commit SHA in the stale badge. */
-export const SHORT_SHA_LENGTH = 7;

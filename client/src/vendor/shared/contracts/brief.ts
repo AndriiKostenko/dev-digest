@@ -1,8 +1,8 @@
 import { z } from 'zod';
 
 /**
- * PR Brief building blocks: Intent, Blast radius, Risks, PR History,
- * Smart Diff. Composed into PrBrief.
+ * PR Brief building blocks: Intent, Blast radius, Risks, Smart Diff,
+ * and the PR Brief itself (summary, risk areas, review focus).
  */
 
 // ---- Intent ----
@@ -110,22 +110,6 @@ export const Risks = z.object({
 });
 export type Risks = z.infer<typeof Risks>;
 
-// ---- PR History ----
-export const PrHistoryItem = z.object({
-  pr_number: z.number().int(),
-  title: z.string(),
-  merged_at: z.string(),
-  author: z.string(),
-  files_overlap: z.array(z.string()),
-  notes: z.string(),
-});
-export type PrHistoryItem = z.infer<typeof PrHistoryItem>;
-
-export const PrHistory = z.object({
-  history: z.array(PrHistoryItem),
-});
-export type PrHistory = z.infer<typeof PrHistory>;
-
 // ---- Smart Diff ----
 export const SmartDiffRole = z.enum(['core', 'tests', 'wiring', 'docs', 'boilerplate']);
 export type SmartDiffRole = z.infer<typeof SmartDiffRole>;
@@ -161,11 +145,67 @@ export const SmartDiff = z.object({
 });
 export type SmartDiff = z.infer<typeof SmartDiff>;
 
-// ---- Composed PR Brief (pr_brief.json) ----
+// ---- PR Brief (pr_brief.json) ----
+/** One place a reviewer should look first: a changed file and a new-side line. */
+export const ReviewFocusItem = z.object({
+  file: z.string(),
+  line: z.number().int().min(1),
+  reason: z.string(),
+});
+export type ReviewFocusItem = z.infer<typeof ReviewFocusItem>;
+
+/** A fact source the brief prompt is built from. */
+export const BriefInputKind = z.enum(['intent', 'linked_issue', 'blast', 'files', 'smart_diff', 'description', 'specs']);
+export type BriefInputKind = z.infer<typeof BriefInputKind>;
+
+/** How much of an input reached the prompt. `missing`/`truncated` inputs are shown as "Built without full data". */
+export const BriefInputStatus = z.enum(['used', 'truncated', 'missing', 'empty']);
+export type BriefInputStatus = z.infer<typeof BriefInputStatus>;
+
+export const BriefInput = z.object({
+  kind: BriefInputKind,
+  status: BriefInputStatus,
+  /** Why the input is missing or truncated (e.g. "not derived yet"). */
+  reason: z.string().optional(),
+  /** Tokens of this input that went into the prompt. */
+  tokens: z.number().int().optional(),
+});
+export type BriefInput = z.infer<typeof BriefInput>;
+
+/**
+ * LLM structured output of the brief generator. Types only: length/count caps
+ * and file/line checks are applied in code after parsing (server INSIGHTS).
+ */
+export const BriefGeneration = z.object({
+  summary: z.string(),
+  risks: z.array(Risk),
+  /** `line` is any number here: a line of 0, below 1 or non-integer is dropped and counted in code (AC-37, AC-39). */
+  review_focus: z.array(z.object({ file: z.string(), line: z.number(), reason: z.string() })),
+});
+export type BriefGeneration = z.infer<typeof BriefGeneration>;
+
+/** A stored, validated PR brief for one head SHA. */
 export const PrBrief = z.object({
-  intent: Intent,
-  blast: BlastRadius,
-  risks: Risks,
-  history: PrHistory,
+  head_sha: z.string(),
+  generated_at: z.string(),
+  provider: z.string(),
+  model: z.string(),
+  summary: z.string(),
+  risks: z.array(Risk),
+  review_focus: z.array(ReviewFocusItem),
+  inputs: z.array(BriefInput),
+  /** Model items removed by validation (unknown file, line outside the diff). Count-cap cuts are not counted. */
+  dropped: z.object({
+    risks: z.number().int(),
+    review_focus: z.number().int(),
+  }),
 });
 export type PrBrief = z.infer<typeof PrBrief>;
+
+/** `GET`/`POST /pulls/:id/brief` response. `stale` is true when the brief was built for an older head. */
+export const PrBriefResponse = z.object({
+  brief: PrBrief.nullable(),
+  stale: z.boolean(),
+  current_head_sha: z.string(),
+});
+export type PrBriefResponse = z.infer<typeof PrBriefResponse>;
