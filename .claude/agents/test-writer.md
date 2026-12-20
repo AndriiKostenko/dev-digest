@@ -48,6 +48,10 @@ queries and LLM provider seams.
   the **parsed structure** of the output (fields, types, counts), never on raw text content or exact
   LLM-generated strings. Never generate vitest snapshot tests of raw LLM output. Prompt quality
   belongs in a separate eval harness, not vitest.
+- **`// Covers:` header** — every test file starts with a `// Covers:` comment block that lists,
+  one per line, the behaviours the file checks (e.g. `// Covers:` then `// - an open review 7+
+  days old is stale`). It is the first thing in the file, above the imports, so a reviewer sees
+  the file's scope without reading the tests.
 - **Resource cleanup** — every opened resource (DB connection, testcontainer, fake timer, mock) must
   have a matching `afterEach` or `afterAll` cleanup. No leaked state between tests.
 
