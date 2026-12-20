@@ -34,7 +34,9 @@ export const cases: SkillCase[] = [
       "does not mock isReviewStale itself (no vi.mock of its module, no vi.spyOn or vi.fn replacing it)",
       "the line directly above every expect(...) is a // comment stating the expected behaviour, one comment per expect",
     ],
-    threshold: 0.75,
+    // Every practice is part of the skill's contract (100% with the skill in the benchmark), so the
+    // CI gate requires all of them: at 0.75 a skill with the comment rule removed still passed 3/4.
+    threshold: 1.0,
   },
   {
     name: "summarizeFindings tests use a fake LLM provider and assert on structure",
