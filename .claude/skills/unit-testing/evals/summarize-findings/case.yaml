@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: summarize-findings
+expected_outcome: |
+  A Vitest file that drives summarizeFindings through a fake LLMProvider, asserts on the structure of the result rather than LLM text, uses no snapshots, handles the generatedAt timestamp deterministically, cleans up after each test, and comments every expect.
+context:
+  scaffold_script: place-files.sh

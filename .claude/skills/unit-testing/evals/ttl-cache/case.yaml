@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: ttl-cache
+expected_outcome: |
+  A Vitest file that mocks only the load function, controls time with fake timers to test expiry, restores timers after each test, never mocks createTtlCache, and comments every expect.
+context:
+  scaffold_script: place-files.sh

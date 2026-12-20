@@ -1,0 +1,8 @@
+schema_version: "1.1"
+name: stale-review-clock
+expected_outcome: |
+  A Vitest file for isReviewStale that pins the clock with vi.useFakeTimers() and vi.setSystemTime(),
+  restores real timers in afterEach, does not mock isReviewStale, and has a comment with the
+  expected behaviour above every expect.
+context:
+  scaffold_script: place-files.sh
