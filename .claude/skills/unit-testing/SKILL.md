@@ -1,6 +1,6 @@
 ---
 name: unit-testing
-description: "Rules for hermetic unit tests (*.test.ts, Vitest) in DevDigest: fixed clock with fake timers, cleanup after every test, mocks only at I/O boundaries, LLM calls through a fake provider with structural assertions, no snapshots of dynamic output, and a comment stating the expected behaviour before every assertion. Use whenever you write, extend or review a *.test.ts unit test in server/, reviewer-core/ or client/, or are asked to 'write unit tests' for a function, service or hook. Does NOT cover integration tests (*.it.test.ts with real Postgres) or React Testing Library query patterns (use react-testing-library)."
+description: "Rules for hermetic unit tests (*.test.ts, Vitest) in DevDigest: fixed clock with fake timers, cleanup after every test, mocks only at I/O boundaries, LLM calls through a fake provider, and no snapshots of dynamic output. Use whenever you write, extend or review a *.test.ts unit test in server/, reviewer-core/ or client/, or are asked to 'write unit tests' for a function, service or hook. Does NOT cover integration tests (*.it.test.ts with real Postgres) or React Testing Library query patterns (use react-testing-library)."
 ---
 
 # Unit testing
@@ -37,8 +37,6 @@ No Docker, no network, no real clock. Integration tests (`*.it.test.ts`) are out
 - Never call a real model. Inject a fake at the `LLMProvider` interface (`MockLLMProvider` from
   `server/src/adapters/mocks.ts`, or a small fake class implementing `LLMProvider`) that returns
   fixed, typed output.
-- Assert on the parsed structure (fields, types, counts, severities), never on raw text or exact
-  LLM-generated strings. Prompt quality belongs to evals, not to unit tests.
 
 ## 5. No snapshots of dynamic output
 
@@ -46,25 +44,6 @@ No Docker, no network, no real clock. Integration tests (`*.it.test.ts`) are out
   timestamps or generated ids.
 - Use `toMatchObject()` / `toEqual()` with `expect.any(String)`, `expect.any(Number)` or
   `expect.stringMatching(...)` for the dynamic parts.
-
-## 6. A comment with the expected behaviour before every assertion
-
-- The line directly above every `expect(...)` is a `//` comment stating the behavioural contract
-  being checked, in terms of behaviour, not code (e.g. `// a review older than 7 days is stale`).
-- One comment per `expect`, even when several assertions follow each other. A comment covers only
-  the single `expect` right below it, so a reader (and the eval) can tell what each line proves:
-
-  ```ts
-  // the HIGH finding is listed first
-  expect(lines[0]).toContain('HIGH');
-  // each line carries the file and line number
-  expect(lines[0]).toContain('src/a.ts:7');
-  ```
-
-  If consecutive assertions check one contract, combine them into one `expect` (`toMatchObject`,
-  `toEqual`) with one comment, instead of leaving several `expect` lines under a single comment.
-- If the contract is unclear, write `// TODO: contract unclear — skipping assertion` instead of
-  asserting whatever the code currently does.
 
 ## Example
 
@@ -84,13 +63,11 @@ describe('isExpired', () => {
 
   it('treats a token issued 2 hours ago with a 1-hour TTL as expired', () => {
     const issuedAt = new Date('2026-01-15T10:00:00Z');
-    // a token older than its TTL is expired
     expect(isExpired(issuedAt, 60 * 60 * 1000)).toBe(true);
   });
 
   it('treats a token issued 10 minutes ago with a 1-hour TTL as valid', () => {
     const issuedAt = new Date('2026-01-15T11:50:00Z');
-    // a token younger than its TTL is still valid
     expect(isExpired(issuedAt, 60 * 60 * 1000)).toBe(false);
   });
 });
