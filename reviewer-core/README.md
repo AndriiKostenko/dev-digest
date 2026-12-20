@@ -52,7 +52,8 @@ Exported from `src/index.ts`: `assemblePrompt` / `wrapUntrusted` / `projectConte
 `renderProjectContext` (prompt),
 `groundFindings` / `groundingSummary` (grounding), `toJsonSchema` / `extractJson`
 / `parseWithRepair` (structured output), plus the `run` entrypoint and
-`reduce`. Contracts (`Review`, `Finding`, `Verdict`, …) come from
+`reduce`, and the eval scorer (`scoreCase`, `aggregateRunMetrics`, `overlaps`, `normaliseEvalPath`: pure, no model; see
+[../docs/eval-pipeline.md](../docs/eval-pipeline.md#scoring)). `ReviewInput.signal` aborts the model calls. Contracts (`Review`, `Finding`, `Verdict`, …) come from
 `@devdigest/shared`.
 
 ## Testing

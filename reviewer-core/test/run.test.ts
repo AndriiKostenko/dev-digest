@@ -247,6 +247,43 @@ describe('reviewPullRequest (engine)', () => {
     expect(seen.every((s) => s === 'sess-abc')).toBe(true);
   });
 
+  it('forwards the abort signal to every LLM call (per-case deadline, SPEC-05 AC-28)', async () => {
+    const seen: (AbortSignal | undefined)[] = [];
+    const recorder: LLMProvider = {
+      id: 'openrouter',
+      async completeStructured<T>(req): Promise<StructuredResult<T>> {
+        seen.push(req.signal);
+        return {
+          data: fixture as unknown as T,
+          model: req.model,
+          tokensIn: 0,
+          tokensOut: 0,
+          costUsd: 0,
+          raw: '',
+          attempts: 1,
+        };
+      },
+      async listModels() {
+        return [];
+      },
+      async complete() {
+        throw new Error('not used');
+      },
+      async embed() {
+        return [];
+      },
+    };
+    const diff = await new MockGitClient().diff();
+    const controller = new AbortController();
+    await reviewPullRequest({ systemPrompt: 's', model: 'm', diff, llm: recorder, signal: controller.signal });
+    expect(seen.length).toBeGreaterThan(0);
+    expect(seen.every((s) => s === controller.signal)).toBe(true);
+
+    seen.length = 0;
+    await reviewPullRequest({ systemPrompt: 's', model: 'm', diff, llm: recorder });
+    expect(seen.every((s) => s === undefined)).toBe(true);
+  });
+
   describe('costUsd aggregation across chunks', () => {
     /** LLM stub that reports a fixed per-call cost sequence (one entry per chunk). */
     function llmWithCosts(costs: (number | null)[]): LLMProvider {

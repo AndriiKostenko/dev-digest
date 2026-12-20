@@ -1,0 +1,13 @@
+{
+  "name": "Eval Dashboard opens from the sidebar and lists the seeded Security Reviewer",
+  "description": "From the seeded repo's PR list, opens Eval Dashboard from the Skills Lab sidebar group (AC-57) and confirms the /eval route loads and lists the Security Reviewer, which the seed gives curated eval cases (server/src/db/seed-eval-cases.ts). Exercises the nav item, GET of the eval dashboard and the agents table end to end. The page header is not used as the assertion because the sidebar already shows the same label; the agent name only appears once the dashboard data renders. Read-only: 'Run evals' / 'Run eval' are never clicked, so no model call is made. Metrics, runs and empty/error states are covered by the client EvalDashboardView tests. Assumes a freshly-seeded DB (see e2e/README.md).",
+  "steps": [
+    { "cmd": ["open", "{BASE}/"], "label": "load the app root" },
+    { "cmd": ["wait", "--url", "/pulls"], "label": "land on the PR list" },
+    { "cmd": ["wait", "--text", "Add rate limiting to public API endpoints"], "label": "seeded repo is active" },
+    { "cmd": ["find", "role", "link", "click", "--name", "Eval Dashboard", "--exact"], "label": "open Eval Dashboard from the sidebar" },
+    { "cmd": ["wait", "--url", "/eval"], "label": "eval dashboard route reached" },
+    { "cmd": ["wait", "--load", "networkidle"], "label": "dashboard fetch settles" },
+    { "cmd": ["wait", "--text", "Security Reviewer"], "label": "the seeded Security Reviewer is listed (has fixture cases)" }
+  ]
+}

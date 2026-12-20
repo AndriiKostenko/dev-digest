@@ -87,11 +87,24 @@ export {
 export {
   groundFindings,
   groundingSummary,
+  buildLineIndex,
   TRUSTED_FULL_FILE_KINDS,
   MAX_FINDING_SPAN,
   type GroundingResult,
   type GroundingOptions,
 } from './grounding.js';
+
+// Eval scoring (SPEC-05): pure, code-only scoring of a case and a run; no LLM.
+export {
+  normaliseEvalPath,
+  overlaps,
+  scoreCase,
+  aggregateRunMetrics,
+  type EvalLineRef,
+  type ScoreCaseInput,
+  type CaseScore,
+  type AggregatableCaseResult,
+} from './eval/score.js';
 
 // Structured-output helpers (Zod → JSON Schema + parse-with-repair).
 export {

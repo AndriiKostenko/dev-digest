@@ -1,0 +1,1 @@
+ALTER TABLE "eval_cases" ADD CONSTRAINT "eval_cases_owner_kind_check" CHECK ("eval_cases"."owner_kind" in ('skill', 'agent'));

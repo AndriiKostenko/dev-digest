@@ -8,6 +8,10 @@ const mutate = vi.hoisted(() => vi.fn());
 vi.mock("../../../../../../../lib/hooks/reviews", () => ({
   useFindingAction: () => ({ mutate, isPending: false }),
 }));
+// The eval draft flow is covered in FindingsPanel.eval.test.tsx.
+vi.mock("@/lib/hooks/evals", () => ({
+  useEvalCaseDraft: () => ({ mutate: vi.fn(), reset: vi.fn(), isPending: false, data: undefined }),
+}));
 
 import { FindingsPanel } from "./FindingsPanel";
 

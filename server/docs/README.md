@@ -8,3 +8,5 @@ Overview lives in [../README.md](../README.md).
 
 - [project-context.md](project-context.md): Project Context module reference (endpoints, rules, run injection)
 - [adr/0001-attachments-in-link-tables.md](adr/0001-attachments-in-link-tables.md): why attachments use link tables
+- [eval-api.md](eval-api.md): eval module reference (routes, limits, tables, seed)
+- [eval-verify.md](eval-verify.md): how to run `pnpm verify:l06`, the sensitivity check and the integration test
