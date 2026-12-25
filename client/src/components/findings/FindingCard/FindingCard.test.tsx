@@ -3,6 +3,7 @@ import { render, screen, fireEvent, cleanup, within } from "@testing-library/rea
 import { NextIntlClientProvider } from "next-intl";
 import type { FindingRecord } from "@devdigest/shared";
 import messages from "../../../../messages/en/prReview.json";
+import evalMessages from "../../../../messages/en/eval.json";
 import { FindingCard } from "./FindingCard";
 
 afterEach(cleanup);
@@ -28,7 +29,7 @@ const FINDING: FindingRecord = {
 
 function renderWithIntl(ui: React.ReactElement) {
   return render(
-    <NextIntlClientProvider locale="en" messages={{ prReview: messages }}>
+    <NextIntlClientProvider locale="en" messages={{ prReview: messages, eval: evalMessages }}>
       {ui}
     </NextIntlClientProvider>,
   );
@@ -69,6 +70,40 @@ describe("FindingCard (smoke, both themes)", () => {
     for (const scope of ["in", null, undefined] as const) {
       renderWithIntl(<FindingCard f={{ ...FINDING, scope }} />);
       expect(screen.queryByText("Out of scope")).not.toBeInTheDocument();
+      cleanup();
+    }
+  });
+});
+
+describe("FindingCard — Turn into eval case (SPEC-05)", () => {
+  const BUTTON = { name: "Turn into eval case" };
+
+  it("shows no button when the review has no agent (no handler)", () => {
+    renderWithIntl(<FindingCard f={{ ...FINDING, accepted_at: "2026-12-20T10:00:00Z" }} defaultExpanded />);
+    expect(screen.getByText("Accept")).toBeInTheDocument();
+    expect(screen.queryByRole("button", BUTTON)).not.toBeInTheDocument();
+  });
+
+  it("is disabled with a described, visible hint while the finding is undecided", () => {
+    const onTurn = vi.fn();
+    renderWithIntl(<FindingCard f={FINDING} defaultExpanded onTurnIntoEvalCase={onTurn} />);
+    const button = screen.getByRole("button", BUTTON);
+    expect(button).toBeDisabled();
+    expect(button).toHaveAccessibleDescription("Accept or dismiss the finding first");
+    expect(screen.getByText("Accept or dismiss the finding first")).toBeVisible();
+    fireEvent.click(button);
+    expect(onTurn).not.toHaveBeenCalled();
+  });
+
+  it("is enabled for an accepted or a dismissed finding and calls the handler", () => {
+    for (const judged of [{ accepted_at: "2026-12-20T10:00:00Z" }, { dismissed_at: "2026-12-20T10:00:00Z" }]) {
+      const onTurn = vi.fn();
+      renderWithIntl(<FindingCard f={{ ...FINDING, ...judged }} defaultExpanded onTurnIntoEvalCase={onTurn} />);
+      const button = screen.getByRole("button", BUTTON);
+      expect(button).toBeEnabled();
+      expect(screen.queryByText("Accept or dismiss the finding first")).not.toBeInTheDocument();
+      fireEvent.click(button);
+      expect(onTurn).toHaveBeenCalledTimes(1);
       cleanup();
     }
   });

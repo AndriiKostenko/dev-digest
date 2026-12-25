@@ -18,7 +18,8 @@ import {
   OnboardingState,
   OnboardingTour,
   OnboardingTourStatus,
-  EvalRun,
+  EvalRunSummary,
+  EvalExpectation,
   MemoryItem,
   RunTrace,
   RunStats,
@@ -198,7 +199,7 @@ describe('AI contracts parse fixtures', () => {
     ).toBe(false);
   });
 
-  it('Conformance / EvalRun / MemoryItem', () => {
+  it('Conformance / EvalRunSummary / EvalExpectation / MemoryItem', () => {
     expect(() =>
       Conformance.parse({
         spec_id: 's1',
@@ -208,17 +209,50 @@ describe('AI contracts parse fixtures', () => {
       }),
     ).not.toThrow();
     expect(() =>
-      EvalRun.parse({
-        recall: 0.82,
-        precision: 0.91,
-        citation_accuracy: 0.95,
-        traces_passed: 17,
-        traces_total: 20,
-        duration_ms: 12000,
+      EvalRunSummary.parse({
+        id: 'r1',
+        agent_id: 'a1',
+        agent_name: 'Security Reviewer',
+        status: 'completed',
+        started_at: '2026-12-20T10:00:00.000Z',
+        finished_at: '2026-12-20T10:01:00.000Z',
+        agent_version: 3,
+        model: 'gpt-4o-mini',
+        provider: 'openai',
+        prompt_sha256: 'abc123',
+        dataset_version: 2,
+        dataset_hash: 'def456',
+        progress: { done: 8, total: 8 },
+        metrics: {
+          recall: 0.82,
+          precision: null,
+          citation_accuracy: 0.95,
+          invalid_citations: 1,
+          cases_total: 8,
+          cases_scored: 8,
+          cases_passed: 6,
+          cases_errored: 0,
+          must_find_total: 6,
+          must_find_matched: 5,
+          true_positives: 5,
+          must_not_flag_hits: 0,
+          duplicates: 0,
+          unexpected: 0,
+        },
         cost_usd: 0.23,
-        per_trace: [{ name: 't01', pass: true, expected: 'x', actual: 'x' }],
+        cost_complete: true,
+        duration_ms: 60000,
+        error: null,
       }),
     ).not.toThrow();
+    expect(
+      EvalExpectation.safeParse({ kind: 'must_find', file: 'src/a.ts', start_line: 3, end_line: 5 })
+        .success,
+    ).toBe(true);
+    expect(
+      EvalExpectation.safeParse({ kind: 'must_find', file: 'src/a.ts', start_line: 5, end_line: 4 })
+        .success,
+    ).toBe(false);
     expect(() =>
       MemoryItem.parse({
         content: 'c',

@@ -4,10 +4,13 @@
 
 import React from "react";
 import { useTranslations } from "next-intl";
+import { useRouter } from "next/navigation";
 import { Toggle, EmptyState } from "@devdigest/ui";
-import type { FindingRecord, Severity } from "@devdigest/shared";
+import type { EvalCaseDraft, FindingRecord, Severity } from "@devdigest/shared";
 import { countBySeverity } from "@/lib/severity";
 import { FindingCard } from "@/components/findings/FindingCard";
+import { EvalCaseEditor } from "@/components/evals/EvalCaseEditor";
+import { useEvalCaseDraft } from "@/lib/hooks/evals";
 import { SeverityFilter } from "../SeverityFilter";
 import { useFindingAction } from "../../../../../../../lib/hooks/reviews";
 import { PANEL_ATTR } from "./constants";
@@ -20,14 +23,31 @@ export function FindingsPanel({
   prId,
   repoFullName,
   headSha,
+  evalEnabled = false,
 }: {
   findings: FindingRecord[];
   prId: string;
   repoFullName?: string | null;
   headSha?: string | null;
+  /** The run's review belongs to an agent, so its findings can become eval cases (SPEC-05 AC-1). */
+  evalEnabled?: boolean;
 }) {
   const t = useTranslations("prReview");
   const action = useFindingAction();
+  // The draft is the mutation's result: the editor is open exactly while it holds one. A 422
+  // leaves it empty (the global MutationCache toasts the reason, AC-7).
+  const draft = useEvalCaseDraft();
+  // `isPending` reaches the render a tick late; the ref keeps a double click to one request (AC-3).
+  const requesting = React.useRef(false);
+  const requestDraft = (findingId: string) => {
+    if (requesting.current || draft.isPending) return;
+    requesting.current = true;
+    draft.mutate(findingId, {
+      onSettled: () => {
+        requesting.current = false;
+      },
+    });
+  };
   const [hideLow, setHideLow] = React.useState(false);
   const [severity, setSeverity] = React.useState<Severity | null>(null);
   const [focusIdx, setFocusIdx] = React.useState(0);
@@ -88,10 +108,26 @@ export function FindingsPanel({
               repoFullName={repoFullName}
               headSha={headSha}
               onAction={(act) => action.mutate({ findingId: f.id, action: act, prId })}
+              onTurnIntoEvalCase={evalEnabled ? () => requestDraft(f.id) : undefined}
             />
           ))
         )}
       </div>
+      {draft.data && <DraftEditor draft={draft.data} onClose={() => draft.reset()} />}
     </div>
+  );
+}
+
+/** The case editor prefilled from a draft; "Open existing case" goes to the agent's Evals tab. */
+function DraftEditor({ draft, onClose }: { draft: EvalCaseDraft; onClose: () => void }) {
+  const router = useRouter();
+  return (
+    <EvalCaseEditor
+      agentId={draft.agent_id}
+      agentName={draft.agent_name}
+      draft={draft}
+      onClose={onClose}
+      onOpenExisting={() => router.push(`/agents/${encodeURIComponent(draft.agent_id)}?tab=evals`)}
+    />
   );
 }

@@ -11,6 +11,7 @@ import {
   TEST_QUALITY_SKILLS,
   type SeedSkill,
 } from './seed-prompts.js';
+import { seedEvalCases } from './seed-eval-cases.js';
 
 /** Default provider/model for the built-in reviewer agents. */
 const DEFAULT_PROVIDER = 'openrouter' as const;
@@ -233,6 +234,8 @@ export async function seed(db: Db): Promise<{ workspaceId: string; userId: strin
 
   await seedTestQualityReviewer(db, workspaceId, userId);
   await seedConventions(db, workspaceId, repoId);
+  // SPEC-05: curated eval cases for the Security Reviewer (idempotent by agent + name).
+  await seedEvalCases(db, workspaceId);
 
   return { workspaceId, userId };
 }

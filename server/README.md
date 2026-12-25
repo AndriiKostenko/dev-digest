@@ -75,6 +75,9 @@ flowchart TB
     agents["agents<br/>/agents · /agents/:id · /agents/:id/skills"]
     skills["skills<br/>/skills · /skills/:id/versions · /skills/import/preview"]
   end
+  subgraph Eval["Eval"]
+    evals["eval<br/>/agents/:id/eval-cases · /agents/:id/eval-runs · /eval-cases/:id<br/>/eval-runs/:id · /eval-runs/compare · /evals/dashboard · /findings/:id/eval-case-draft"]
+  end
   subgraph Context["Project context"]
     projectContext["project-context<br/>/repos/:id/context(/file) · /context/usage<br/>/agents/:id/context · /skills/:id/context"]
   end
@@ -119,6 +122,11 @@ PR brief routes (`src/modules/brief/routes.ts`): `GET /pulls/:id/brief` returns 
 (`brief` is null when none is stored) with no model call; `POST /pulls/:id/brief` takes no body, makes one model call and
 returns the same shape with `stale: false`. Both answer 404 for a PR outside the workspace; the POST answers 502 on a
 model failure or a 60 s timeout and saves nothing. Details: [../docs/pr-brief.md](../docs/pr-brief.md).
+
+Eval routes (`src/modules/eval/routes.ts`): case CRUD per agent, `POST /agents/:id/eval-runs` (202, rate limited to 10 a
+minute, 409 while a run is active, 422 without cases), run history, run detail, compare, the dashboard and
+`POST /findings/:id/eval-case-draft`. Details: [docs/eval-api.md](docs/eval-api.md) and
+[../docs/eval-pipeline.md](../docs/eval-pipeline.md).
 
 The `pulls` module is split into rings: `ports.ts` (`PullsRepository` interface),
 `service.ts` (`PullsService`), `repository.ts` (Drizzle implementation) and

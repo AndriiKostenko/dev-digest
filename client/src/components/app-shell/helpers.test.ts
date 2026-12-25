@@ -25,3 +25,16 @@ describe("sidebar: Onboarding Tour entry (SPEC-03)", () => {
     expect(activeKeyFor("/repos/r1/context")).toBe("context");
   });
 });
+
+describe("sidebar: Eval Dashboard entry (SPEC-05)", () => {
+  it("AC-57: SKILLS LAB lists Eval Dashboard linking to /eval, and /eval marks it active", () => {
+    const lab = NAV.find((g) => g.section === "SKILLS LAB");
+    const item = lab?.items.find((i) => i.key === "eval");
+    expect(item).toMatchObject({ label: "Eval Dashboard", icon: "FlaskConical", href: "/eval" });
+    expect(resolveHref(item!.href, "r1")).toBe("/eval");
+
+    expect(activeKeyFor("/eval")).toBe(item!.key);
+    // The agent's Evals tab stays under Agents.
+    expect(activeKeyFor("/agents/a1")).toBe("agents");
+  });
+});

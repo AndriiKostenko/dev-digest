@@ -94,4 +94,6 @@ export const s = {
     gap: 10,
   } satisfies CSSProperties,
   composerActions: { display: "flex", gap: 8 } satisfies CSSProperties,
+  evalAction: { display: "inline-flex", alignItems: "center", gap: 8 } satisfies CSSProperties,
+  evalHint: { fontSize: 12, color: "var(--text-muted)" } satisfies CSSProperties,
 } as const;

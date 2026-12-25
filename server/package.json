@@ -12,6 +12,7 @@
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "vitest run",
     "lint:arch": "depcruise src --config .dependency-cruiser.cjs --ignore-known --output-type err",
+    "verify:l06": "pnpm typecheck && vitest run test/eval-score.test.ts test/eval-domain.test.ts test/eval-service.test.ts test/eval-snapshot.test.ts test/eval-sensitivity.test.ts test/eval-fixtures.test.ts test/eval-contract-copies.test.ts",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "tsx src/db/migrate.ts",
     "db:seed": "tsx src/db/seed.ts"

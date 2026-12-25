@@ -1,6 +1,6 @@
 /* AgentEditor — agent editor tabs: Config (model + system prompt), Skills (linked
-   skills, in prompt order) and Stats (30-day performance + run history). Later
-   milestones add Evals/CI. Tab state lives in ?tab=. */
+   skills, in prompt order), Context, Evals (regression set, SPEC-05) and Stats
+   (30-day performance + run history). A later milestone adds CI. Tab state lives in ?tab=. */
 "use client";
 
 import React from "react";
@@ -9,6 +9,7 @@ import { Tabs } from "@devdigest/ui";
 import type { Agent } from "@devdigest/shared";
 import { ConfigTab } from "./_components/ConfigTab";
 import { ContextTab } from "./_components/ContextTab";
+import { EvalsTab } from "./_components/EvalsTab";
 import { SkillsTab } from "./_components/SkillsTab";
 import { StatsTab } from "./_components/StatsTab";
 import { TABS } from "./constants";
@@ -35,6 +36,8 @@ function TabBody({ agent, tab }: { agent: Agent; tab: string }) {
       return <SkillsTab agent={agent} />;
     case "context":
       return <ContextTab agent={agent} />;
+    case "evals":
+      return <EvalsTab agent={agent} />;
     case "stats":
       return <StatsTab agent={agent} />;
     default:

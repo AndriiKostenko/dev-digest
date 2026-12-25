@@ -32,6 +32,7 @@ export function FindingCard({
   pending,
   repoFullName,
   headSha,
+  onTurnIntoEvalCase,
 }: {
   f: FindingRecord;
   focused?: boolean;
@@ -40,6 +41,8 @@ export function FindingCard({
   pending?: boolean;
   repoFullName?: string | null;
   headSha?: string | null;
+  /** Shows "Turn into eval case" (SPEC-05 AC-1); set only when the review belongs to an agent. */
+  onTurnIntoEvalCase?: () => void;
 }) {
   const t = useTranslations("prReview");
   const [expanded, setExpanded] = React.useState(defaultExpanded ?? false);
@@ -118,9 +121,48 @@ export function FindingCard({
             >
               {t("finding.dismiss")}
             </Button>
+            {onTurnIntoEvalCase && (
+              <TurnIntoEvalCaseButton judged={muted} pending={pending} onClick={onTurnIntoEvalCase} />
+            )}
           </div>
         </div>
       )}
     </div>
+  );
+}
+
+/** Enabled only for an accepted or dismissed finding; otherwise the hint is visible and linked
+    through `aria-describedby`, so pointer and screen-reader users both get it (AC-2). */
+function TurnIntoEvalCaseButton({
+  judged,
+  pending,
+  onClick,
+}: {
+  judged: boolean;
+  pending?: boolean;
+  onClick: () => void;
+}) {
+  const t = useTranslations("eval.findingAction");
+  const hintId = React.useId();
+  return (
+    <span style={s.evalAction}>
+      <Button
+        kind="ghost"
+        size="sm"
+        icon="FlaskConical"
+        disabled={!judged || pending}
+        aria-describedby={judged ? undefined : hintId}
+        onClick={() => {
+          if (judged && !pending) onClick();
+        }}
+      >
+        {t("turnIntoCase")}
+      </Button>
+      {!judged && (
+        <span id={hintId} role="tooltip" style={s.evalHint}>
+          {t("needsVerdict")}
+        </span>
+      )}
+    </span>
   );
 }

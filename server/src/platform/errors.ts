@@ -51,6 +51,10 @@ const STATUS_BY_CODE: Readonly<Record<string, number>> = {
   extraction_running: 409,
   clone_not_ready: 409,
   clone_missing: 409,
+  eval_run_active: 409,
+  eval_case_duplicate_source: 409,
+  eval_no_cases: 422,
+  eval_draft_unavailable: 422,
 };
 
 /** The status the API returns for `err`: the code's mapped status, else the error's own. */

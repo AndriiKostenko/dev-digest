@@ -111,6 +111,11 @@ export interface ReviewInput {
    * type, e.g. the server's RunCancelledError); the engine stays agnostic.
    */
   checkCancelled?: () => void;
+  /**
+   * Abort signal forwarded to every LLM call (e.g. a per-case deadline). The
+   * provider stops the request and its retries when it fires.
+   */
+  signal?: AbortSignal;
 }
 
 export interface ReviewOutcome {
@@ -205,6 +210,7 @@ export async function reviewPullRequest(input: ReviewInput): Promise<ReviewOutco
       messages: a.messages,
       maxRetries,
       ...(input.sessionId ? { sessionId: input.sessionId } : {}),
+      ...(input.signal ? { signal: input.signal } : {}),
     });
     tokensIn += res.tokensIn;
     tokensOut += res.tokensOut;
